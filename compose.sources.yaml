@@ -1,0 +1,7 @@
+services:
+  web-stats:
+    environment:
+      WS_CONFIG: /config/collector.json
+    volumes:
+      - ./collector.json:/config/collector.json:ro
+      - ./logs:/logs:ro

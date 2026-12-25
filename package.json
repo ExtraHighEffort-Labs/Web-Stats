@@ -1,0 +1,30 @@
+{
+  "name": "web-stats",
+  "version": "0.1.0-rc.2",
+  "private": true,
+  "description": "Self-hosted web analytics and production monitoring for EffortKit",
+  "author": "ExtraHighEffort Labs",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24.16.0 <25"
+  },
+  "scripts": {
+    "start": "node src/cli.mjs serve",
+    "setup": "node src/cli.mjs setup",
+    "demo": "node src/cli.mjs demo",
+    "test": "node --test --test-concurrency=1 test/*.test.mjs",
+    "test:browser": "node test/browser.mjs",
+    "benchmark": "node scripts/benchmark.mjs",
+    "test:load": "node scripts/load.mjs",
+    "test:install": "node scripts/smoke.mjs",
+    "package:check": "node scripts/package.mjs"
+  },
+  "dependencies": {
+    "web-vitals": "6.2.3"
+  },
+  "devDependencies": {
+    "axe-core": "4.14.1",
+    "playwright-core": "1.65.1"
+  }
+}

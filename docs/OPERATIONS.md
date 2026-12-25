@@ -1,0 +1,115 @@
+# Running Web-Stats
+
+Use one service instance and one local filesystem per database. Keep the data directory private to its service account. The web server, report worker and collector use separate SQLite connections in WAL mode. Do not put the database on a network share. Keep the host clock synchronized.
+
+## Settings
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `WS_DATA` | `data` | Persistent private directory. The container uses `/data`. |
+| `WS_ZONE` | UTC on creation | IANA calendar zone. Fixed for the life of a database. |
+| `WS_RETENTION` | 90 | Retain observations and checks for 7–730 days. The normal collector runs a retention pass at startup and hourly. |
+| `WS_PORT` | 4317 | Node listener. Keep the Compose service port unchanged unless you adjust the mapping too. |
+| `WS_BIND` | 127.0.0.1 | Use the default on a local host. The container listens on its network interface and publishes to host loopback. |
+| `WS_ORIGIN` | http://127.0.0.1:4317 | Exact dashboard origin without path or trailing slash. HTTPS is required beyond loopback. |
+| `WS_CONFIG` | unset | Absolute path to the operator's JSON source file. Read at startup. |
+| `WS_LOG_DIR` | `logs` | Directory of dedicated logs. The container uses `/logs`. |
+| `WS_TRUST_PROXY` | 0 | Browser visitor estimates require 1 and a controlled reverse proxy that overwrites X-Real-IP with a valid client address and blocks direct access. Otherwise the browser collector counts observations without visitor identifiers. Log-only estimates use addresses from the dedicated input. |
+| `WS_COUNTRY` | 0 | With the trusted proxy option, accept an uppercase two-letter X-Country-Code supplied by that proxy. |
+| `WS_WEBHOOK_SECRET_FILE` | unset | Path to a dedicated secret file, only needed when a notification URL is configured. |
+| `WS_DEMO` | 0 | 1 selects the isolated synthetic store for all commands. |
+
+### HTTPS and source boundaries
+
+Terminate TLS at your reverse proxy. Forward the configured Host exactly, including any nonstandard port. Remove client-supplied forwarding and country headers. Derive the client address and any country code locally. Keep the dashboard private to your operators. For a public browser collector, expose only the tracker and collection paths, disable request body logging, omit identifying fields in access logs and enforce a request limit at the proxy. The public collection route accepts untrusted observations. It does not authenticate a person.
+
+A machine running only a dashboard can have no external network access. A scheduled HTTPS probe requires DNS and network access to the configured site. Enabling a probe can create log entries on that site. Do not enable one without authorization. Exclude unrelated domains and monitoring traffic from your input log where appropriate.
+
+## Read-only collection
+
+Create the website before configuring its source. One file must belong to one site. Only Nginx combined format below is supported. Supply a sanitized path and a referrer origin when possible. The optional suffixes give response time in seconds and an uppercase ISO country code.
+
+```text
+192.0.2.8 - - [18/Nov/2026:14:10:00 +0000] "GET /docs HTTP/1.1" 200 1240 "https://search.example/" "Mozilla/5.0 Chrome/130" rt=0.124 cc=GB
+```
+
+For a manual import, use the numeric website ID in Settings.
+
+```sh
+node src/cli.mjs import 1 ./logs/shop.example.log
+```
+
+For periodic import, copy [the example](../collector.example.json) to `collector.json`, keep only the sources you control and create `logs/`. Each entry may specify a log, a probe, or both. The base filename and numeric rotations such as `.1` and `.2.gz` are accepted. File names cannot contain directories. Do not mount a directory containing unrelated logs. The service user needs read permission. Use a dedicated group or ACL. Avoid granting world read access.
+
+For Node, set `WS_CONFIG` to the absolute JSON path and run `node src/cli.mjs validate` before startup. For Docker, use the additional Compose file every time you recreate the service.
+
+```sh
+docker compose -f compose.yaml -f compose.sources.yaml up --build -d
+```
+
+The worker checks for changes every ten seconds after each cycle. It reads committed bytes to verify the prefix before accepting appended records and skips unchanged file identities while running. A partial final line waits for the newline. Indexed records and the input offset commit in batches. Gzip input waits for decompression to succeed before committing. Keep files below 4 GiB expanded and compressed rotations below 250,000 accepted records each. Preserve the old file until its final import succeeds. Inspect per-site status and rejected lines before confirming coverage. A log import does not establish that a site was fully observed.
+
+### Coverage and time
+
+After verifying the collector, sync pipeline, accepted and rejected counts and full calendar coverage yourself, attest one closed source day with `node src/cli.mjs seal 1 YYYY-MM-DD logs` or the [coverage API](API.md). Browser and log coverage are independent. A browser seal describes collection availability, not universal reach. Never attest an outage, unverified gap or missing rotation. Today is partial. Identity and comparisons use the workspace calendar. Changes to source configuration require an operator restart. Changes to the method of measurement deserve a new site history.
+
+#### Daily log reconciliation
+
+Owners can use **Settings → Coverage** to confirm or reopen an individual source day. Reopening a day places a hold that automated counts and ingest credentials cannot lift. An owner or filesystem operator can confirm the day again. Confirmation means the source was operating through the entire local day. Only confirm after independent review.
+
+For opt-in automated reconciliation, add `"dailyCounts": true` alongside the site's `log`. Have the upstream logging pipeline publish a file beside that log, named `shop.example.log.coverage.json` for `shop.example.log`. Write a temporary file and rename it atomically after rotation and verification.
+
+```json
+{"complete":true,"days":[{"day":"2026-11-18","requests":8231}]}
+```
+
+Produce the total independently from the dedicated source, including every status and traffic class. Only include verified closed days in the workspace zone. Keep the file to at most 90 distinct retained days and 16 KiB. The collector needs an active base log and no rejected or unfinished lines. A matching total can confirm that source. This cannot detect offsetting missing and duplicate requests. All contradicted confirmations are withdrawn in the same pass, even if the independent count file is the only readable input. An unavailable log cannot produce new confirmations. A late row reopens its day. Resolve all mismatches before automatic confirmation resumes. Browser coverage still requires explicit evidence. Never derive it from log activity.
+
+### Optional checks
+
+A probe is a path on the registered host. For example, `{"host":"shop.example","probe":"/health","seconds":60}` performs an HTTPS HEAD request on port 443, with no redirects, using a public IPv4 address. Supported intervals are 30–3,600 seconds. A schedule is fixed once started. A different interval requires a separate history. Probe failures and missing checks are different. The same-host probe cannot observe loss of its own machine. Network policy must restrict outbound access independently.
+
+Checks run independently of log parsing. Open **Monitor production → Probe schedule & maintenance** to inspect the latest result and schedule exclusions in UTC. Checks inside the interval continue to be recorded. They cannot start or recover incidents. Windows must be scheduled before the first affected slot. The API returns the number of excluded slots separately.
+
+Use `/healthz` for the service process and database, and `/readyz` for collection readiness. The latter expects the report worker, mapped sources, fresh log scans within 90 seconds and a recent probe result within two intervals. A missing or failed source check gives HTTP 503. A target returning a recorded 5xx is successful collection of a failed probe. Readiness does not certify historical coverage.
+
+### Optional signed notifications
+
+In-app alerts and the [pull API](API.md) work without external services. To forward **all workspace sites** to an endpoint you control, specify `"webhook":"https://alerts.example/web-stats"` at the top level of your local collector configuration. Supply a separate random secret of 32–256 bytes via `WS_WEBHOOK_SECRET_FILE`. Restrict that file to the service account. In Compose, use a local override with a read-only secret mount and a matching container path. Never include a token in a URL. Leave the webhook field absent to disable forwarding. Demo mode has no delivery worker.
+
+Validate the `X-Web-Stats-Signature` header as `sha256=` followed by the lowercase hexadecimal HMAC-SHA256 of `X-Web-Stats-Time`, a single dot and the exact UTF-8 body, keyed by the shared secret. The timestamp is Unix milliseconds. Verify in constant time using a maintained library, check clock skew and deduplicate by `Idempotency-Key`. The JSON contains schema 1, a stable ID, transition sequence, incident ID, site host, kind, phase and event time. Acknowledge accepted events with a 2xx response. The sender requires a public IPv4 HTTPS target on port 443 and follows no redirects.
+
+Delivery is at least once during retries. The worker tries up to eight times with exponential backoff starting at 30 seconds. A retry keeps the same ID. Inspect pending and failed totals in Settings. Use the pull API to reconcile any gap. New destinations start with future transitions only. Restore drops pending notifications and rotates the delivery generation. Retries keep their ID but new alerts in the restored history cannot reuse the prior IDs. Keep configuration disabled during recovery.
+
+## Backup, upgrade and recovery
+
+The release candidate uses schema 5. Versions 3 and 4 require the upgrade command. Unverified browser identifiers from earlier versions are excluded from analytics. Historical observations and log-based estimates remain available. The migration keeps the existing goal and funnel as version 1. Earlier campaign labels cannot be inferred. Backups and restores use a private staging file and publish by hard link within the target directory. Use a local filesystem that supports hard links and reserve space for a full second copy.
+
+1. Store backups outside the data volume. Run `node src/cli.mjs backup /private/new-copy.sqlite`. The destination must be new. The online backup uses the SQLite snapshot API and checks integrity and foreign keys. Protect the backup like the database, including the identity secret and password hashes.
+2. For Compose, create the backup under `/data` with `docker compose exec web-stats node src/cli.mjs backup /data/backup.sqlite`, then copy it out with `docker compose cp web-stats:/data/backup.sqlite ./private-copy.sqlite`. Use unique names on every run. Keep operator configuration and secrets in a separate protected backup.
+3. Stop the old instance. Keep its package and data directory unchanged. Restore into a **new directory** by setting `WS_DATA` and running `node src/cli.mjs restore /private/new-copy.sqlite`. When using Compose, use a new project and named volume, mount the backup read-only and run the same CLI command inside a one-off service before starting it.
+4. Run `node src/cli.mjs upgrade` with the new package and restored directory. The command takes another snapshot before applying migrations. A newer schema refuses to open with older code. Compare the printed counts. A restore clears every owner and reader account, session, API token and setup code. Run `node src/cli.mjs setup` on the restored workspace and create a new owner with a fresh password. Review the current authorization list separately before granting readers and tokens again. A normal in-place upgrade retains the current accounts.
+5. Start on a private test port with collection disabled. Verify `/healthz`, sign-in, clock, scope, the first and last day, an export against the original and coverage before re-enabling jobs. To roll back, stop the new service and start the previous package with the matching old database. A rollback to a snapshot loses any later records unless original inputs are available for replay.
+6. Use `docker compose down` with the same project and override files to stop the service and preserve its volume. Retire data separately only after backups are verified. The demo uses `demo.sqlite`, while normal collection uses `web-stats.sqlite`. To start a fresh demo or retire an old one, use a new data directory and archive the previous demo store.
+
+## Upgrading from the alpha with Compose
+
+Start in the new release directory with a fresh project name and the source image you built, or add the image override from the [installation guide](../README.md). Keep the original project stopped and its volume intact. Store the verified SQLite copy in a private directory. The service runs as UID 1000 and needs read-only access to the copy. Match the original timezone, retention and demo settings. Leave sources and webhook delivery disabled until verification is complete.
+
+```sh
+docker compose -p stats-recovered build
+docker compose -p stats-recovered run --rm --no-deps -v /private/new-copy.sqlite:/restore.sqlite:ro web-stats node src/cli.mjs restore /restore.sqlite
+docker compose -p stats-recovered run --rm --no-deps web-stats node src/cli.mjs upgrade
+docker compose -p stats-recovered up -d --wait
+docker compose -p stats-recovered exec web-stats node src/cli.mjs setup
+```
+
+Use an unused project name. Use the new setup code to secure the owner account before granting access. Never point the old version at the upgraded volume. Compare a report and check the access list before switching any traffic. Stop the recovered project if a rollback is needed. Restart the original project with its original image and volume.
+
+## Retiring a website
+
+Stop the service and remove the website from the collector configuration and tracker installations. For permanent erasure from the workspace, the filesystem operator can run `node src/cli.mjs erase-site SITE_ID EXACT_HOSTNAME`. Check both values independently. This irreversible command removes the website, its history, access grants, collectors' checkpoints and associated alerts from that database. The owner account remains. Starting a new website creates a new ID. Replaying its old logs will import the data again. Separate backups, exports, snapshots and upstream logs have their own retention policies. SQLite deletion cannot guarantee physical media erasure.
+
+## Recovery of access
+
+An operator with filesystem authority can pipe a new password from a protected source into `node src/cli.mjs reset-password`. Never put it in shell history. This resets the owner password and revokes all sessions and API tokens. For a first installation where the setup code expired, rerun `npm run setup`. Do not share setup command output or screenshots containing credentials.

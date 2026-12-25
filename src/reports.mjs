@@ -1,0 +1,249 @@
+import {dateRange,rate,percentile,total,shift,requireThat} from './core.mjs'
+import {monitoring,rules} from './monitor.mjs'
+import {costsFor} from './costs.mjs'
+import {transaction} from './store.mjs'
+
+// Older browser rows do not prove that the address came from a trusted proxy.
+const audienceId="CASE WHEN kind='document' OR identity_source IN ('proxy','synthetic') THEN visitor END AS visitor"
+const dimensions=['path','src','device','country','browser','campaign']
+const classes=['verified','declared','suspected','monitor']
+const counter=(map,key,n=1)=>map.set(key,(map.get(key)||0)+n)
+const pairs=map=>[...map].sort((a,b)=>b[1]-a[1])
+const metrics=()=>({visitors:0,views:0,visits:0,goals:0,errors:0})
+function combine(rows){
+  const out=metrics()
+  for(const key of Object.keys(out))out[key]=rows.length&&rows.every(r=>r[key]!=null)?total(rows,key):null
+  out.rate=rate(out.goals,out.visits)
+  return out
+}
+function origin(){
+  return {requests:0,likely:0,unknown:0,bots:0,errors:0,documents:0}
+}
+function querySites(s,scope,requested){
+  const permitted=s.sites().filter(a=>scope==null||a.id===scope)
+  if(requested==null||requested==='all')return permitted
+  const selected=permitted.filter(a=>String(a.id)===String(requested))
+  requireThat(selected.length,'Website not found',404)
+  return selected
+}
+export function listSites(s,scope){
+  return querySites(s,scope).map(site=>{
+    const row=s.db.prepare('SELECT max(at) latest FROM facts WHERE site=?').get(site.id)
+    const logs=s.meta('logs:'+site.id)
+    const cursor=s.meta('noticeStart')
+    const delivery=cursor==null?null:s.db.prepare(
+      'SELECT count(*) pending,count(*) FILTER (WHERE n.attempts>=8) failed FROM notices n JOIN deliveries d ON n.sequence=d.sequence '+
+      'JOIN incidents i ON i.id=d.incident WHERE n.sequence>? AND n.sent IS NULL AND i.site=?').get(Number(cursor),site.id)
+    return {...site,delivery,latest:row.latest,rules:rules(s,site.id),collector:logs?JSON.parse(logs):null,probe:s.meta('probe:'+site.id)??null}
+  })
+}
+function period(s,sites,days,filters,details){
+  const group=Object.fromEntries(dimensions.map(k=>[k,new Map()]))
+  const events=new Map(),exceptions=new Map(),robots=new Map(),codes=new Map(),routes=new Map()
+  const vitals={LCP:[],INP:[],CLS:[],server:[]}
+  const optedIn=sites.every(site=>site.privacy==='daily')
+  let eligible=optedIn
+  const identityGaps=[]
+  const compatible=sites.every(x=>x.goal&&x.goal===sites[0].goal&&x.mode!=='logs')
+  const funnel=sites.length===1&&sites[0].mode!=='logs'&&eligible?['Visit',...sites[0].funnel]:[]
+  const steps=funnel.map(()=>0)
+  const covered=s.db.prepare('SELECT source FROM coverage WHERE site=? AND day=? AND complete=1')
+  const query=s.db.prepare('SELECT at,kind,class,name,path,src,country,device,browser,'+audienceId+',status,value,campaign FROM facts WHERE site=? AND at>=? AND at<? ORDER BY at,id')
+  const summary=sites.map(()=>[]),timeline=[],traffic=[]
+  let complete=true
+  const entries=Object.entries(filters)
+  const label=(row,k)=>k==='campaign'&&!row[k]?'Untagged':row[k]
+  const matches=fact=>entries.every(([key,v])=>label(fact,key)===v)
+  function addVisit(visit){
+    if(!details)return
+    for(const dim of dimensions){
+      const map=group[dim],key=label(visit,dim)
+      if(!map.has(key))map.set(key,{label:key,visits:0,views:0,goals:0})
+      const r=map.get(key)
+      r.visits++
+      r.views+=visit.views
+      r.goals+=Number(visit.goal)
+    }
+    if(steps.length)for(let i=0;i<=visit.step;i++)steps[i]++
+  }
+  for(const day of days){
+    const from=s.cal.midnight(day),until=s.cal.midnight(shift(day,1))
+    const sum=origin()
+    let dayEligible=optedIn
+    let anyLogs=false,logsComplete=true
+    sites.forEach((site,i)=>{
+      const sources=covered.all(site.id,day).map(row=>row.source)
+      const primary=site.mode==='logs'?'logs':'browser'
+      const full=sources.includes(primary)
+      if(site.mode!=='browser'&&!sources.includes('logs'))logsComplete=false
+      if(!full)complete=false
+      const row=metrics(),people=new Set(),sessions=new Map()
+      let seen=false,identityMissing=false
+      for(const fact of query.iterate(site.id,from,until)){
+        const http=fact.kind==='document'||fact.kind==='request'
+        if(http){
+          anyLogs=true
+          sum.requests++
+          sum[fact.class==='likely'?'likely':classes.includes(fact.class)?'bots':'unknown']++
+          if(fact.status>=500)sum.errors++
+          if(fact.kind==='document'&&fact.class==='likely')sum.documents++
+          if(details){
+            if(classes.includes(fact.class))counter(robots,fact.class+' · '+fact.name)
+            if(fact.status>=500){counter(codes,'HTTP '+fact.status);counter(routes,fact.path)}
+            if(fact.value!==null)vitals.server.push(fact.value)
+          }
+        }
+        if(fact.kind==='event'&&fact.class==='server'){
+          if(details&&!entries.length)counter(events,'Server · '+fact.name)
+          continue
+        }
+        if((primary==='logs')!==http)continue
+        seen=true
+        if(fact.class!=='likely')continue
+        const view=fact.kind==='view'||fact.kind==='document'
+        if(http&&!view)continue
+        const id=fact.visitor
+        if(!id){identityMissing=true;dayEligible=false}
+        let session=id&&sessions.get(id)
+        if(session&&fact.at-session.last>=1800000){
+          if(session.include)addVisit(session)
+          sessions.delete(id);session=null
+        }
+        if(view&&!session){
+          const include=matches(fact)
+          session={...fact,views:0,step:0,include,goal:false}
+          if(id)sessions.set(id,session)
+          if(include)row.visits++
+        }
+        if(session)session.last=fact.at
+        // Without grouping, match the occurrence itself. Never impute a visit from an event.
+        if(session?!session.include:entries.length&&(id||!matches(fact)))continue
+        if(view){
+          row.views++
+          session.views++
+          if(id)people.add(id)
+          else addVisit(session)
+        }else if(fact.kind==='event'){
+          if(details)counter(events,fact.name)
+          if(session&&id){
+            if(fact.name===site.goal&&!session.goal){session.goal=true;row.goals++}
+            if(fact.name===site.funnel[session.step]&&fact.at-session.at<=1800000)session.step++
+          }
+        }else if(fact.kind==='error'){
+          row.errors++
+          if(details)counter(exceptions,fact.name+' · '+fact.path)
+        }else if(details&&fact.kind==='vital')vitals[fact.name].push(fact.value)
+      }
+      for(const session of sessions.values())if(session.include)addVisit(session)
+      const measured=seen||full
+      if(site.privacy==='daily'&&identityMissing)identityGaps.push({site:site.id,day})
+      row.visitors=site.privacy==='daily'&&!identityMissing?people.size:null
+      if(site.privacy!=='daily'||identityMissing)row.visits=null
+      if(!site.goal||primary==='logs'||row.visits===null)row.goals=null
+      if(primary==='logs')row.errors=null
+      if(!measured)for(const k of Object.keys(row))row[k]=null
+      summary[i].push({...row,complete:full})
+    })
+    // Partial observed counts can be displayed. A completely absent day stays unavailable.
+    const observed=summary.map(rows=>rows.at(-1)).filter(x=>x.views!==null)
+    const dayStats=combine(observed)
+    if(!dayEligible){
+      eligible=false
+      dayStats.visits=dayStats.visitors=null
+    }
+    if(!dayEligible||!compatible)dayStats.goals=dayStats.rate=null
+    timeline.push({day,...dayStats,complete:summary.every(rows=>rows.at(-1).complete)})
+    traffic.push({day,complete:logsComplete&&sites.some(x=>x.mode!=='browser'),...(anyLogs||logsComplete&&sites.some(x=>x.mode!=='browser')?sum:
+      Object.fromEntries(Object.keys(sum).map(k=>[k,null])))})
+  }
+  const valid=timeline.filter(d=>d.views!=null)
+  const stats=combine(valid)
+  if(!eligible){stats.visitors=stats.visits=stats.goals=stats.rate=null}
+  const measures={}
+  for(const [name,values] of Object.entries(vitals))measures[name]={n:values.length,value:percentile(values,name==='server'?.95:.75)}
+  const groups=Object.fromEntries(dimensions.map(k=>[k,[...group[k].values()].map(r=>({...r,
+    goals:eligible&&compatible?r.goals:null,rate:eligible&&compatible?rate(r.goals,r.visits):null,
+    visits:eligible?r.visits:r.views})).sort((a,b)=>b.visits-a.visits)]))
+  return {stats,eligible,identityGaps,complete:complete&&sites.length>0,timeline,traffic,
+    sites:sites.map((site,i)=>({id:site.id,host:site.host,...combine(summary[i].filter(x=>x.views!=null)),complete:summary[i].every(x=>x.complete)})),
+    groups,events:pairs(events),funnel:eligible?funnel.map((name,i)=>[name,stats.views===null?null:steps[i]]):[],
+    measures,exceptions:pairs(exceptions),bots:pairs(robots),codes:pairs(codes),routes:pairs(routes)}
+}
+export function report(s,scope,query={},now=Date.now()){
+  return transaction(s.db,()=>{
+    const sites=querySites(s,scope,query.site)
+    requireThat(sites.length,'Add a website first',404)
+    const dates=dateRange(query,s.cal,now)
+    const filters={}
+    for(const k of dimensions)if(query[k]){
+      requireThat(typeof query[k]==='string'&&query[k].length<=128&&!/[\u0000-\u001f]/.test(query[k]),'Invalid filter')
+      filters[k]=query[k]
+    }
+    requireThat(!query.definition||sites.length===1,'Select one site to use a goal version.')
+    const end=s.cal.midnight(shift(dates.to,1))
+    const definitions=sites.map(site=>{
+      const rule=query.definition?site.definitions.find(v=>String(v.version)===String(query.definition)):
+        site.definitions.find(v=>v.created<end)??site.definitions.at(-1)
+      requireThat(rule,'Unknown goal version',404)
+      site.goal=rule.goal
+      site.funnel=rule.funnel
+      return {site:site.id,...rule}
+    })
+    const current=period(s,sites,dates.days,filters,true)
+    const hasLogs=sites.some(x=>x.mode==='logs')
+    const mode=hasLogs?sites.every(x=>x.mode==='logs')?'logs':'mixed':'browser'
+    const eligible=current.eligible
+    const previous=current.complete&&mode!=='mixed'?period(s,sites,dates.days.map(d=>shift(d,-dates.n)),filters,true):null
+    const comparable=!!previous?.complete&&eligible===previous.eligible
+    const cost=costsFor(s,sites,dates.from,dates.to,current.complete&&mode!=='mixed'&&!Object.keys(filters).length?current.stats.visitors:null)
+    return {schema:1,generatedAt:now,synthetic:s.demo,zone:s.cal.zone,dates,site:sites.length===1?sites[0].id:'all',
+      measurement:{classifier:'ua-1',audience:mode,visitors:eligible?'estimated visitor-days':'unavailable',
+        breakdownUnit:eligible?'Visits':'Views',complete:current.complete,comparable,filters:Object.keys(filters).length,
+        definitions,appliedFilters:filters,originComplete:current.traffic.every(d=>d.complete),originSites:sites.filter(x=>x.mode!=='browser').length,
+        browserSites:sites.filter(x=>x.mode!=='logs').length,
+        goal:sites.every(x=>x.goal===sites[0].goal)?sites[0].goal:null},
+      ...current,previous:comparable?{stats:previous.stats,timeline:previous.timeline,groups:previous.groups}:null,
+      monitoring:monitoring(s,sites,dates,now,query),cost}
+  },true)
+}
+export function live(s,scope,requested,now=Date.now()){
+  const sites=querySites(s,scope,requested)
+  const rows=[],active=new Set()
+  let count=0,missingIdentity=false
+  for(const a of sites){
+    let latest=0
+    const allowed=a.mode==='logs'?'document':'view'
+    for(const r of s.db.prepare("SELECT at,"+audienceId+",path,src,country FROM facts WHERE site=? AND kind=? AND class='likely' AND at BETWEEN ? AND ? ORDER BY at DESC").iterate(a.id,allowed,now-300000,now)){
+      count++
+      if(r.visitor)active.add(r.visitor);else missingIdentity=true
+      if(latest++>=16)continue
+      rows.push({site:a.id,host:a.host,path:r.path,src:r.src,country:r.country,age:Math.floor((now-r.at)/1000)})
+    }
+  }
+  return {generatedAt:now,views:count||null,estimated:sites.length&&sites.every(a=>a.privacy==='daily')&&count&&!missingIdentity?active.size:null,
+    rows:rows.sort((a,b)=>a.age-b.age).slice(0,16),synthetic:s.demo}
+}
+export function csv(data){
+  const rows=[['Web-Stats',data.synthetic?'Synthetic':'Observed inputs',data.zone,data.dates.from,data.dates.to],
+   ['scope',data.sites.map(s=>s.host).join(' '),data.measurement.audience,data.complete?'Complete':'Partial'],
+   ['day','estimated visitor-days','visits','views','conversions','conversion percent','coverage']]
+  for(const [dimension,value] of Object.entries(data.measurement.appliedFilters))rows.splice(rows.length-1,0,['filter',dimension,value])
+  for(const rule of data.measurement.definitions)rows.splice(rows.length-1,0,['definition',rule.site,rule.version,rule.goal,rule.funnel.join(' > ')])
+  for(const d of data.timeline)rows.push([d.day,d.visitors,d.visits,d.views,d.goals,d.rate,d.complete?'Complete':'Partial'])
+  rows.push(['dimension','label',data.measurement.breakdownUnit,'views','goals','goal percent'])
+  for(const [dim,items] of Object.entries(data.groups))for(const r of items)rows.push([dim,r.label,r.visits,r.views,r.goals,r.rate])
+  rows.push(['day','origin requests','likely browser','bot signals','unknown','5xx','coverage'])
+  for(const r of data.traffic)rows.push([r.day,r.requests,r.likely,r.bots,r.unknown,r.errors,r.complete?'Complete':'Partial'])
+  for(const k of ['events','funnel','exceptions','bots','codes','routes'])for(const [label,v] of data[k])rows.push([k,label,v])
+  rows.push(['day','successful check p95 ms','observed','scheduled','availability percent','failed','maintenance exclusions'])
+  data.monitoring.daily.forEach((r,i)=>rows.push([data.dates.days[i],r.p95,r.checks,r.scheduled,r.uptime,r.failed,r.excluded]))
+  for(const r of data.monitoring.history)rows.push(['incident',r.site,r.kind,r.started,r.opened,r.ack,r.recovered])
+  if(data.monitoring.comparison){
+    const selected=data.monitoring.releases.find(r=>r.id===data.monitoring.release)
+    rows.push(['Deployment',selected.site,selected.version,selected.at,'UTC milliseconds'])
+    for(const [period,metrics]of Object.entries(data.monitoring.comparison))for(const [k,v]of Object.entries(metrics))rows.push([period,k,v])
+  }
+  for(const [k,v]of Object.entries(data.measures))rows.push([k,'samples',v.n,'percentile',v.value])
+  for(const [k,v] of Object.entries(data.cost))rows.push(['cost',k,v])
+  return rows.map(row=>row.map(v=>'"'+String(v??'Unavailable').replace(/^[\x00-\x20]*[=+@-]/,"'$&").replaceAll('"','""')+'"').join(',')).join('\r\n')+'\r\n'
+}

@@ -1,0 +1,308 @@
+import {chromium,firefox,webkit} from 'playwright-core'
+import {createRequire} from 'node:module'
+import {randomBytes} from 'node:crypto'
+import {writeFileSync,mkdtempSync,rmSync,existsSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {once} from 'node:events'
+import net from 'node:net'
+import assert from 'node:assert/strict'
+import {database} from '../src/store.mjs'
+import {httpService,issueSetup} from '../src/server.mjs'
+import {seed} from '../src/demo.mjs'
+import {startChecks} from '../src/monitor.mjs'
+import {reader} from '../src/reader.mjs'
+
+if(process.platform==='win32'&&process.env.WS_ISOLATED_DESKTOP!=='1')throw Error('Use an isolated Windows desktop.')
+const engine=process.env.WS_ENGINE||'chromium'
+assert(['chromium','firefox','webkit'].includes(engine))
+const driver={chromium,firefox,webkit}[engine]
+const home=mkdtempSync(join(tmpdir(),'ws-'))
+const output=process.env.WS_EVIDENCE
+const log=[]
+const emit=msg=>{log.push(msg);if(output)writeFileSync(join(output,'browser.json'),JSON.stringify(log,null,2));else console.log(msg)}
+const failures=[]
+const check=(result,name)=>{if(!result)failures.push(name)}
+async function run(ctx,demo){
+ const root=join(home,demo?'demo.sqlite':'main.sqlite')
+ const opts={demo}
+ const store=database(root,opts)
+ if(demo)seed(store)
+ const readerWorker=reader(root,opts)
+ const code=issueSetup(store)
+ const reserve=net.createServer()
+ reserve.listen(0,'127.0.0.1');await once(reserve,'listening')
+ const {port}=reserve.address();await new Promise(resolve=>reserve.close(resolve))
+ const origin='http://127.0.0.1:'+port
+ const srv=httpService(store,{origin,readReport:readerWorker.read})
+ srv.listen(port,'127.0.0.1');await once(srv,'listening')
+ const page=await ctx.newPage()
+ page.setDefaultTimeout(12000)
+ const requestIssues=[]
+ await page.route('**/*',r=>{
+   if(!r.request().url().startsWith(origin+'/')){requestIssues.push('external');return r.abort()}
+   return r.continue()
+ })
+ page.on('pageerror',e=>requestIssues.push(e.name+' '+e.message.slice(0,90)))
+ page.on('response',r=>{if(r.status()>=400&&!([401,403].includes(r.status())))requestIssues.push('HTTP '+r.status())})
+ const button=act=>page.locator('[data-act="'+act+'"]:visible').first()
+ const click=async act=>button(act).click()
+ const field=name=>page.locator('input[name="'+name+'"]:visible').first()
+ // WebKit's automatic scroll-before-click can move the document under a fixed popover.
+ // Wait for the real menu to settle, then hit-test the visible target inside the page.
+ const clickVisibleItem=async item=>{
+   await item.waitFor()
+   const {x,y}=await item.evaluate(async el=>{
+     const panel=el.closest('.dropdown')
+     await Promise.allSettled(panel.getAnimations().map(animation=>animation.finished))
+     const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2
+     if(!el.contains(document.elementFromPoint(x,y)))throw Error('Menu item is clipped or obstructed')
+     return {x,y}
+   })
+   await page.mouse.click(x,y)
+ }
+ const submit=async()=>{
+   const el=page.locator('form:visible button[type=submit],#account button').first()
+   if(await el.evaluate(b=>!!b.closest('.dropdown')))await clickVisibleItem(el)
+   else await el.click()
+ }
+ const idle=async()=>{await page.waitForFunction(()=>!document.querySelector('#report[aria-busy]')&&!document.querySelector('dialog[open]'))}
+ const axe=async label=>{
+   const v=await page.evaluate(async()=>{const r=await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})
+    return r.violations.map(x=>({id:x.id,n:x.nodes.length,target:x.nodes[0].target.join(' '),why:x.nodes[0].failureSummary.slice(0,180)}))})
+   emit({axe:label,violations:v})
+   if(v.length)failures.push(label+' accessibility')
+ }
+ const audit=async label=>{
+   const state=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth-innerWidth,
+     broken:/undefined|NaN|Infinity|Report unavailable/.test(document.querySelector('main').innerText),
+     unnamed:[...document.querySelectorAll('button')].some(b=>b.getClientRects().length&&!b.getAttribute('aria-label')&&!b.textContent.trim())}))
+   if(state.overflow>1||state.broken||state.unnamed){emit({label,state});failures.push(label)}
+ }
+ try{
+   await page.goto(origin)
+   // Inject the accessibility evaluator through the test harness, independently of the app CSP.
+   if(!await page.evaluate(()=>!!window.axe)){
+     const {readFileSync}=await import('node:fs')
+     await page.evaluate(readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'),'utf8'))
+   }
+   await page.locator('#account').waitFor()
+   if(!demo)await axe('setup')
+   await field('code').focus()
+   await field('code').fill(code)
+   await page.keyboard.press('Tab')
+   assert.equal(await page.evaluate(()=>document.activeElement.name),'login')
+   await field('login').fill('example_owner')
+   const password=randomBytes(20).toString('hex')
+   await field('password').fill(password)
+   await page.keyboard.press('Enter')
+   await page.locator('main h1').waitFor()
+   await idle()
+   await page.waitForTimeout(450)
+   if(!demo){
+     await page.getByText('Connect your first website').waitFor()
+     await click('add');await field('host').fill('hello.example')
+     await page.locator('[name=mode]').selectOption('both')
+     await field('campaigns').fill('winter')
+     await submit()
+     await page.getByText('Collect from hello.example').waitFor()
+     await click('close');await idle()
+     await page.getByText('No qualifying views yet').waitFor()
+     await click('go:settings');await idle()
+     await page.getByText('Account',{exact:true}).waitFor()
+     await click('coverage:1')
+     await page.locator('[data-form=coverage] [type=checkbox]').check()
+     await submit();await idle()
+     assert.equal(store.db.prepare('SELECT count(*) n FROM coverage').get().n,1)
+     await click('config:1')
+     await field('goal').fill('signup')
+     await submit();await idle()
+     assert.equal(store.site(1).definitions.length,2)
+     startChecks(store,1,Date.now())
+     await click('go:overview');await idle()
+     await page.locator('#definition').selectOption('1')
+     await idle()
+     await page.keyboard.press('Control+k')
+     await page.locator('#query').fill('Monitor production');await page.keyboard.press('Enter')
+     await page.locator('.probe-info summary').click()
+     await click('maintenance')
+     const next=new Date(Date.now()+3600000).toISOString().slice(0,16)
+     await field('start').fill(next)
+     await field('end').fill(new Date(Date.now()+7200000).toISOString().slice(0,16))
+     await submit();await idle()
+     assert.equal(store.db.prepare('SELECT count(*) n FROM maintenance').get().n,1)
+     await page.locator('.probe-info summary').click()
+     await click('cancelmaint:1');await submit();await idle()
+     assert.equal(store.db.prepare('SELECT count(*) n FROM maintenance').get().n,0)
+     await click('go:settings');await idle()
+     await click('access');await page.getByText('Manage access').waitFor()
+     await click('token');await submit()
+     await page.locator('#overlay[data-kind=credential] pre').waitFor()
+     await click('close');await idle()
+     await page.waitForFunction(()=>!document.querySelector('#overlay pre'))
+     // A one-time secret cannot outlive the session in which it was requested.
+     await page.route(origin+'/api/v1/tokens',async route=>{
+       const response=await route.fetch()
+       store.db.exec('DELETE FROM sessions')
+       await route.fulfill({response})
+     },{times:1})
+     await click('access');await click('token');await submit()
+     await page.locator('#account').waitFor()
+     await page.waitForTimeout(250)
+     assert.equal(await page.locator('#overlay pre,dialog[open]').count(),0)
+     assert.equal(store.db.prepare('SELECT count(*) n FROM tokens').get().n,2)
+     await field('login').fill('example_owner')
+     await field('password').fill(password)
+     await submit()
+     await page.getByText('No qualifying views yet').waitFor()
+     await click('logout');await page.locator('#account').waitFor()
+     emit('PASS credential display, clearing on close and interrupted session during issuance')
+     emit('PASS owner bootstrap, empty workspace, onboarding, access and sign-out')
+     const client=await ctx.newPage(),signals=[]
+     try{
+       const tracker=await (await fetch(origin+'/tracker.js')).text()
+       await client.route('**/*',async route=>{
+         const req=route.request()
+         if(req.url()==='https://hello.example/products/hidden?private=1&utm_campaign=winter'){
+           return route.fulfill({contentType:'text/html',body:'<script defer src="https://stats.example/tracker.js" data-site="1" data-routes="/products/:id,/pricing" data-events="signup" data-campaigns="winter" data-spa data-vitals data-errors></script>'})
+         }
+         if(req.url()==='https://stats.example/tracker.js')return route.fulfill({contentType:'text/javascript',body:tracker})
+         if(req.url()==='https://stats.example/collect/1'&&req.method()==='POST'){
+           const headers=await req.allHeaders()
+           signals.push({data:JSON.parse(req.postData()),origin:headers.origin,ref:headers.referer,cookie:headers.cookie})
+           return route.fulfill({status:204,headers:{'Access-Control-Allow-Origin':'https://hello.example'}})
+         }
+         return route.abort()
+       })
+       await client.goto('https://hello.example/products/hidden?private=1&utm_campaign=winter')
+       await client.evaluate(()=>{history.pushState({},'', '/pricing');window.webStats('signup')})
+       await client.waitForTimeout(450)
+       const views=signals.filter(x=>x.data.kind==='view')
+       assert.deepEqual(views.map(x=>x.data.path).sort(),['/pricing','/products/:id'])
+       assert(signals.some(x=>x.data.name==='signup'))
+       assert.equal(views.find(x=>x.data.path==='/products/:id').data.campaign,'winter')
+       for(const x of signals){
+         assert.equal(x.origin,'https://hello.example')
+         assert(!x.ref&&!x.cookie)
+       }
+       assert(!/hidden|private=/.test(JSON.stringify(signals)))
+       emit('PASS browser tracker on intercepted synthetic origins')
+     }finally{await client.close()}
+   }else{
+     const nav=async screen=>{
+       await page.keyboard.press('Control+k')
+       await page.locator('#query').fill(screen)
+       await page.keyboard.press('Enter')
+       await page.waitForFunction(v=>document.querySelector('main h1')?.textContent===v,screen)
+       await idle()
+       await page.waitForTimeout(350)
+     }
+     const screenshot=async name=>{if(output&&process.env.WS_CAPTURE==='1')await page.screenshot({path:join(output,name+'.png'),fullPage:true,animations:'disabled'})}
+     await page.getByText('Est. visitor-days',{exact:true}).first().waitFor()
+     await audit('overview');await axe('overview-light')
+     await screenshot('overview')
+     await click('theme')
+     await page.waitForFunction(()=>!document.documentElement.classList.contains('theme-shift')&&
+       !document.getAnimations().some(a=>a.playState==='running'&&a.effect?.getTiming().iterations!==Infinity))
+     await axe('overview-dark')
+     await screenshot('dark')
+     for(const key of ['sites','dates','filter','export','nav:overview','nav:0','nav:1','nav:2']){
+       await click(key)
+       await page.waitForTimeout(190)
+       const pos=await page.evaluate(()=>{
+         const b=document.querySelector('button[aria-expanded=true]'), p=document.getElementById(b.getAttribute('aria-controls'))
+         const rect=p.getBoundingClientRect()
+         return {gap:rect.top-b.getBoundingClientRect().bottom,visible:rect.left>=0&&rect.right<=innerWidth}
+       })
+       check(Math.abs(pos.gap-6)<1&&pos.visible,'position '+key)
+       if(key==='sites')check(!await page.locator('#site-menu [data-act="add"]').count(),'demo add disabled')
+       await page.keyboard.press('Escape')
+       await page.waitForTimeout(180)
+       check(await button(key).evaluate(el=>document.activeElement===el&&el.getAttribute('aria-expanded')==='false'),'focus return '+key)
+     }
+     await click('dates');await clickVisibleItem(button('range:7'));await idle()
+     await click('chart:table');assert.equal(await page.locator('.panel tbody tr').count(),7)
+     await click('dates');await clickVisibleItem(button('range:30'));await idle()
+     await click('metric:1');await click('chart:bar');await click('chart:table')
+     assert.equal(await page.locator('.panel tbody tr').count(),30)
+     await click('chart:line')
+     await click('filter');await page.locator('[name=dim]').selectOption('device')
+     await page.locator('[name=val]').selectOption('Mobile')
+     await submit()
+     await button('remove:device').waitFor();await click('clear');await idle()
+     for(const format of ['json','csv']){
+       await click('export')
+       const action=button('save:'+format)
+       await action.waitFor()
+       const [download]=await Promise.all([page.waitForEvent('download'),clickVisibleItem(action)])
+       assert(download.suggestedFilename().endsWith('.'+format))
+       await action.waitFor({state:'hidden'})
+       const {readFileSync}=await import('node:fs')
+       const text=readFileSync(await download.path(),'utf8')
+       assert(text.includes('forma.example'))
+       if(format==='json')assert(JSON.parse(text).stats.views>0)
+     }
+     for(const [key,format] of [['Enter','csv'],['Space','json']]){
+       await button('export').focus()
+       await page.keyboard.press(format==='csv'?'ArrowDown':'ArrowUp')
+       assert(await button('save:'+format).evaluate(a=>document.activeElement===a))
+       const [d]=await Promise.all([page.waitForEvent('download'),page.keyboard.press(key)])
+       assert(d.suggestedFilename().endsWith('.'+format))
+       assert.equal(await d.failure(),null)
+       await button('save:'+format).waitFor({state:'hidden'})
+     }
+     await nav('Monitor production');await screenshot('monitor');await axe('monitor')
+     await click('deployDays:3');await idle()
+     await nav('Alerts');await click('ack:'+store.db.prepare('SELECT id FROM incidents WHERE recovered IS NULL AND site=1').get().id);await idle()
+     await page.setViewportSize({width:390,height:850})
+     for(const title of ['Overview','Live traffic','Pages','Sources','Audience','Bot traffic','Events & goals','Funnels','Monitor production','Performance & errors','Alerts','Costs','Settings']){
+       await nav(title)
+       await audit(title)
+       if(title==='Overview'){await screenshot('mobile');await axe('mobile')}
+     }
+     await page.emulateMedia({reducedMotion:'reduce'})
+     await nav('Overview')
+     await page.setViewportSize({width:683,height:465})
+     await audit('half width')
+     if(engine==='chromium'){
+       await page.emulateMedia({forcedColors:'active',reducedMotion:'reduce'})
+       await audit('forced colors')
+       await page.emulateMedia({forcedColors:'none',reducedMotion:'reduce'})
+     }
+     await page.locator('#trend').focus()
+     await page.keyboard.press('Home')
+     assert.equal(await page.locator('#trend').getAttribute('aria-valuenow'),'1')
+     await page.keyboard.press('End')
+     assert.equal(await page.locator('#trend').getAttribute('aria-valuenow'),'30')
+     await page.keyboard.press('Enter')
+     await page.locator('#pointdate').waitFor()
+     await page.keyboard.press('Escape')
+     await idle()
+     emit('PASS demo navigation, dropdowns, filters, metric views, keyboard, reduced motion, CSV and JSON downloads and phone layout')
+   }
+   if(requestIssues.length){emit({requestIssues});failures.push('script or network')}
+ }finally{
+   await page.close()
+   srv.closeAllConnections();await new Promise(resolve=>srv.close(resolve))
+   await readerWorker.close();store.close()
+ }
+}
+let browser
+try{
+ const binary=process.env.WS_BROWSER||driver.executablePath()
+ assert(existsSync(binary),'Missing preinstalled browser')
+ browser=await driver.launch({headless:true,executablePath:binary,args:engine==='chromium'?['--disable-background-networking','--disable-sync','--no-first-run']:[]})
+ emit({engine,version:browser.version()})
+ for(const demo of [false,true]){
+  const ctx=await browser.newContext({viewport:{width:1366,height:930},colorScheme:'light',reducedMotion:'no-preference'})
+  try{await run(ctx,demo)}finally{await ctx.close()}
+ }
+ if(failures.length)throw Error(failures.join(', '))
+ emit('PASS')
+}catch(e){
+ emit({failure:e.message.split('\n')[0].replace(/([A-Za-z]:\\)[^ ]*/g,'[path]').slice(0,185),stage:e.stack.split('\n').filter(x=>x.includes('browser.mjs:')).map(x=>x.split('browser.mjs:').at(-1))})
+ process.exitCode=1
+}finally{
+ await browser?.close()
+ rmSync(home,{recursive:true,force:true})
+}

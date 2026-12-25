@@ -1,0 +1,63 @@
+'use strict'
+const script=document.currentScript
+if(!script||!script.dataset.site||window.webStats||navigator.globalPrivacyControl||navigator.doNotTrack==='1')return
+const target=new URL('/collect/'+encodeURIComponent(script.dataset.site),script.src)
+const routes=(script.dataset.routes||'/').split(',')
+const events=(script.dataset.events||'').split(',').filter(Boolean)
+const campaigns=(script.dataset.campaigns||'').split(',').filter(Boolean)
+const sources=['google.com','bing.com','github.com','news.ycombinator.com','linkedin.com','reddit.com','duckduckgo.com',...(script.dataset.referrers||'').split(',').filter(Boolean)]
+let ref=''
+try{
+  const host=new URL(document.referrer).hostname.replace(/^www\./,'')
+  const match=sources.find(d=>host===d||host.endsWith('.'+d))
+  ref='https://'+(host===location.hostname.replace(/^www\./,'')?location.hostname:match||'referral.invalid')
+}catch{}
+function safePath(){
+  const parts=location.pathname.split('/')
+  return routes.find(route=>{
+    const pattern=route.split('/')
+    return pattern.length===parts.length&&pattern.every((p,i)=>p===':id'?!!parts[i]:p===parts[i])
+  })||'(other)'
+}
+function send(kind,name,value){
+  if(document.prerendering||navigator.globalPrivacyControl||navigator.doNotTrack==='1')return
+  const data={kind,name,value,id:crypto.randomUUID(),path:safePath(),ref}
+  if(campaigns.length){
+    const tag=new URLSearchParams(location.search).get('utm_campaign')
+    if(campaigns.includes(tag))data.campaign=tag
+  }
+  fetch(target,{method:'POST',body:JSON.stringify(data),mode:'cors',credentials:'omit',
+    keepalive:true,referrerPolicy:'no-referrer',redirect:'error'}).catch(()=>{})
+}
+window.webStats=function(name){if(events.includes(name))send('event',name)}
+let last
+function view(){
+  if(document.prerendering||last===location.pathname)return
+  last=location.pathname
+  send('view')
+}
+if(document.prerendering)document.addEventListener('prerenderingchange',view,{once:true})
+else view()
+if(script.hasAttribute('data-spa')){
+  for(const key of ['pushState','replaceState']){
+    const original=history[key]
+    history[key]=function(...args){
+      const result=Reflect.apply(original,this,args)
+      view()
+      return result
+    }
+  }
+  addEventListener('popstate',view)
+}
+if(script.hasAttribute('data-errors')){
+  let remaining=12
+  addEventListener('error',e=>{
+    if(!e.error||remaining--<=0)return
+    const name=e.error.name
+    send('error',['TypeError','RangeError','ReferenceError','SyntaxError'].includes(name)?name:'Error')
+  })
+  addEventListener('unhandledrejection',()=>{if(remaining-->0)send('error','UnhandledRejection')})
+}
+if(script.hasAttribute('data-vitals')){
+  for(const metric of ['LCP','INP','CLS'])webVitals['on'+metric](entry=>send('vital',metric,entry.value))
+}

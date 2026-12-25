@@ -1,0 +1,15 @@
+data/
+collector.json
+logs/
+*.sqlite*
+*.db*
+*.log
+.env*
+node_modules/
+coverage/
+*.tar*
+*.key
+*.pem
+!RELEASE-KEY.pem
+secrets/
+*.zip

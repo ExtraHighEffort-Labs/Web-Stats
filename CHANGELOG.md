@@ -1,0 +1,38 @@
+# Changes
+
+## 0.1.0-rc.2 · 2026-12-25
+
+This candidate replaces the unsigned RC1 evaluation build. Use RC2 for new installations and recovery. Run the upgrade command before opening an older database. Schema 5 records the source of new browser identities. Earlier browser counts remain intact, but identifiers without evidence of a trusted address source are excluded from estimates, conversions and funnels.
+
+- **Recovery changes** — Restoring a snapshot removes accounts, passwords, tokens, sessions and setup codes. Run local setup to create a new owner and explicitly grant reader access again. Restored notifications use fresh delivery IDs.
+- **Reporting corrections** — Every contradicted log day loses confirmation together. Counts-only filters match individual browser events, errors and performance signals. Browser estimates require a trusted proxy. Ordinary counts continue without one.
+- **Session handling** — Signing out requires a browser session. Authentication and public collection have separate rate limits. Short-lived, keyed limiter records expire even on quiet sites. Credential dialogs clear on dismissal and check authorization before displaying a new token.
+- **Distribution** — The release includes a public verification key, signed checksums and separate software inventories. Verify the key through a trusted publisher channel before installing.
+
+See [operations](docs/OPERATIONS.md) for recovery and the [verification report](docs/VALIDATION.md) for scope and limitations.
+
+## 0.1.0-rc.1 · 2026-12-25
+
+**Standalone release candidate for private evaluation.** Web-Stats is the fifth EffortKit product from ExtraHighEffort Labs.
+
+### Changes since alpha.1
+
+- Export links work with the pointer, Enter and Space. Browser tests exercise actual CSV and JSON downloads in Chromium, Firefox and WebKit.
+- **Sources** now shows allowed campaigns. **Settings** lets owners confirm complete source days, reopen gaps and update goal and funnel definitions without losing earlier versions. Exports include active filters and selected definitions.
+- Scheduled checks run independently of log imports. Future maintenance windows exclude planned slots from uptime and incident rules. Optional signed HTTP notifications use a persistent retry queue. The inbox and cursor-based alert API remain available without any external service.
+- **Readiness** exposes missing or stale configured inputs. Operators can supply independent daily log totals for automatic reconciliation. Unconfirmed periods do not produce period comparisons.
+- A short-lived report cache is scoped to the authorized site and invalidated on database commits. Snapshot and restore operations stage data before publishing verified copies to a new destination. RC1 restores cleared API tokens and sessions but retained account passwords. Use RC2 for recovery.
+- CostWire imports reject incomplete dates, truncated tables, mixed allocations and invalid decimals. Per-visitor-day operating cost remains an estimate.
+- The build uses a digest-pinned Node 24 image, separate dependency stage, non-root runtime, explicit source manifest, Apache-2.0 license, notices, checksums and a CycloneDX inventory.
+
+### Upgrading
+
+Schema 4 adds campaign labels, versioned goal and funnel definitions, maintenance windows and notification state. Back up first. Restore into a fresh directory or volume and run the upgrade command before starting the new service. The previous configuration becomes goal version 1. Historical campaign labels and unrecorded events cannot be recovered. There is no in-place downgrade. Roll back with the original package and original data. Follow [operations](docs/OPERATIONS.md).
+
+### Scope and known limits
+
+One local host and one SQLite database per workspace. Operator confirmation or independent daily counts are required for complete coverage. Country data requires a local source. Browser signatures and visitor-days are estimates. A single probe does not establish global uptime. Review [measurement definitions](docs/MEASUREMENTS.md), [security](SECURITY.md) and [verification](docs/VALIDATION.md) before use.
+
+## 0.1.0-alpha.1 · 2026-12-25
+
+First internal build with multi-site reporting, log and browser collection, role-based access, ordered funnels, browser performance, monitoring, incident history, deployment comparisons, CostWire import, the synthetic demo and schema 3.

@@ -1,0 +1,7 @@
+{
+  "sources": [
+    {"host":"shop.example","log":"shop.example.log"},
+    {"host":"docs.example","probe":"/health","seconds":60}
+  ],
+  "vendors": []
+}

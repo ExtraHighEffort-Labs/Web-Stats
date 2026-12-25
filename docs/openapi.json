@@ -1,0 +1,1840 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Web-Stats local API",
+    "version": "0.1.0-rc.2",
+    "description": "Requests with session cookies require an exact matching Origin on POST. Read and ingest tokens have separate permissions. See API.md for scope, limits and measurement rules."
+  },
+  "servers": [
+    { "url": "/" }
+  ],
+  "paths": {
+    "/healthz": {
+      "get": {
+        "summary": "Process and database health",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": { "type": "boolean" }
+                  },
+                  "required": [ "ok" ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": { "type": "string" }
+                  },
+                  "required": [ "error" ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/status": {
+      "get": {
+        "summary": "Is the owner configured?",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "setup": { "type": "boolean" },
+                    "synthetic": { "type": "boolean" }
+                  },
+                  "required": [ "setup", "synthetic" ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": { "type": "string" }
+                  },
+                  "required": [ "error" ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/setup": {
+      "post": {
+        "summary": "Create the first owner and set the session cookie",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": { "type": "boolean" }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": { "type": "string" }
+                  },
+                  "required": [ "error" ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": { "type": "string" },
+                  "login": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9_-]{2,32}$"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 14,
+                    "maxLength": 256,
+                    "format": "password",
+                    "writeOnly": true
+                  }
+                },
+                "required": [ "login", "password", "code" ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/login": {
+      "post": {
+        "summary": "Set the session cookie",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": { "type": "boolean" }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": { "type": "string" }
+                  },
+                  "required": [ "error" ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "login": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9_-]{2,32}$"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 14,
+                    "maxLength": 256,
+                    "format": "password",
+                    "writeOnly": true
+                  }
+                },
+                "required": [ "login", "password" ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/logout": {
+      "post": {
+        "summary": "End the current session",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "204": { "description": "Accepted without response body" },
+          "default": {
+            "description": "Request rejected or service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": { "type": "string" }
+                  },
+                  "required": [ "error" ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sites": {
+      "get": {
+        "summary": "List authorized sites and settings",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sites": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": { "type": "integer", "minimum": 1 },
+                          "host": { "type": "string" },
+                          "mode": {
+                            "type": "string",
+                            "enum": [ "logs", "browser", "both" ]
+                          },
+                          "privacy": {
+                            "type": "string",
+                            "enum": [ "counts", "daily" ]
+                          },
+                          "routes": {
+                            "type": "array",
+                            "items": { "type": "string" }
+                          },
+                          "events": {
+                            "type": "array",
+                            "items": { "type": "string" }
+                          },
+                          "goal": {
+                            "type": [ "string", "null" ]
+                          },
+                          "funnel": {
+                            "type": "array",
+                            "items": { "type": "string" }
+                          },
+                          "referrers": {
+                            "type": "array",
+                            "items": { "type": "string" }
+                          },
+                          "created": { "type": "integer" }
+                        },
+                        "required": [
+                          "id",
+                          "host",
+                          "mode",
+                          "privacy"
+                        ]
+                      }
+                    },
+                    "browserAddress": { "type": "boolean" },
+                    "role": { "type": "string" },
+                    "zone": { "type": "string" },
+                    "today": { "type": "string", "format": "date" },
+                    "synthetic": { "type": "boolean" }
+                  },
+                  "required": [ "sites", "role", "today", "zone", "browserAddress" ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": { "type": "string" }
+                  },
+                  "required": [ "error" ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Register a site",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "integer", "minimum": 1 },
+                    "host": { "type": "string" },
+                    "mode": {
+                      "type": "string",
+                      "enum": [ "logs", "browser", "both" ]
+                    },
+                    "privacy": {
+                      "type": "string",
+                      "enum": [ "counts", "daily" ]
+                    },
+                    "routes": {
+                      "type": "array",
+                      "items": { "type": "string" }
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": { "type": "string" }
+                    },
+                    "goal": {
+                      "type": [ "string", "null" ]
+                    },
+                    "funnel": {
+                      "type": "array",
+                      "items": { "type": "string" }
+                    },
+                    "referrers": {
+                      "type": "array",
+                      "items": { "type": "string" }
+                    },
+                    "created": { "type": "integer" }
+                  },
+                  "required": [ "id", "host", "mode", "privacy" ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": { "type": "string" }
+                  },
+                  "required": [ "error" ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "host": { "type": "string" },
+                  "mode": {
+                    "type": "string",
+                    "enum": [ "logs", "browser", "both" ]
+                  },
+                  "privacy": {
+                    "type": "string",
+                    "enum": [ "counts", "daily" ]
+                  },
+                  "routes": {
+                    "type": "array",
+                    "items": { "type": "string" }
+                  },
+                  "events": {
+                    "type": "array",
+                    "items": { "type": "string" }
+                  },
+                  "goal": {
+                    "type": [ "string", "null" ]
+                  },
+                  "funnel": {
+                    "type": "array",
+                    "items": { "type": "string" }
+                  },
+                  "referrers": {
+                    "type": "array",
+                    "items": { "type": "string" }
+                  },
+                  "campaigns": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+                    },
+                    "maxItems": 32
+                  }
+                },
+                "required": [ "host" ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/live": {
+      "get": {
+        "summary": "Last five minutes",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "views": {
+                      "type": [ "number", "null" ]
+                    },
+                    "estimated": {
+                      "type": [ "number", "null" ]
+                    },
+                    "rows": {
+                      "type": "array",
+                      "items": { "type": "object" }
+                    },
+                    "generatedAt": { "type": "integer" },
+                    "synthetic": { "type": "boolean" }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": { "type": "string" }
+                  },
+                  "required": [ "error" ]
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "query",
+            "name": "site",
+            "schema": {
+              "type": "string",
+              "pattern": "^(all|[1-9][0-9]*)$"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/report": {
+      "get": {
+        "summary": "Audience, origin, monitoring and cost report",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schema": { "const": 1 },
+                    "synthetic": { "type": "boolean" },
+                    "zone": { "type": "string" },
+                    "site": {
+                      "oneOf": [
+                        { "type": "integer", "minimum": 1 },
+                        { "const": "all" }
+                      ]
+                    },
+                    "generatedAt": { "type": "integer" },
+                    "dates": {
+                      "type": "object",
+                      "properties": {
+                        "from": { "type": "string", "format": "date" },
+                        "to": { "type": "string", "format": "date" },
+                        "n": { "type": "integer", "minimum": 1 },
+                        "days": {
+                          "type": "array",
+                          "items": { "type": "string", "format": "date" }
+                        }
+                      }
+                    },
+                    "measurement": {
+                      "type": "object",
+                      "properties": {
+                        "complete": { "type": "boolean" },
+                        "comparable": { "type": "boolean" },
+                        "visitors": { "type": "string" },
+                        "audience": { "type": "string" },
+                        "definitions": {
+                          "type": "array",
+                          "items": { "type": "object" }
+                        },
+                        "appliedFilters": { "type": "object" }
+                      }
+                    },
+                    "stats": {
+                      "type": "object",
+                      "properties": {
+                        "visitors": {
+                          "type": [ "number", "null" ]
+                        },
+                        "views": {
+                          "type": [ "number", "null" ]
+                        },
+                        "visits": {
+                          "type": [ "number", "null" ]
+                        },
+                        "goals": {
+                          "type": [ "number", "null" ]
+                        },
+                        "rate": {
+                          "type": [ "number", "null" ]
+                        },
+                        "errors": {
+                          "type": [ "number", "null" ]
+                        }
+                      },
+                      "required": [
+                        "visitors",
+                        "views",
+                        "visits",
+                        "goals",
+                        "rate",
+                        "errors"
+                      ]
+                    },
+                    "timeline": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "visitors": {
+                            "type": [ "number", "null" ]
+                          },
+                          "views": {
+                            "type": [ "number", "null" ]
+                          },
+                          "visits": {
+                            "type": [ "number", "null" ]
+                          },
+                          "goals": {
+                            "type": [ "number", "null" ]
+                          },
+                          "rate": {
+                            "type": [ "number", "null" ]
+                          },
+                          "errors": {
+                            "type": [ "number", "null" ]
+                          }
+                        },
+                        "required": [
+                          "visitors",
+                          "views",
+                          "visits",
+                          "goals",
+                          "rate",
+                          "errors"
+                        ]
+                      }
+                    },
+                    "traffic": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "day": { "type": "string", "format": "date" },
+                          "requests": {
+                            "type": [ "number", "null" ]
+                          },
+                          "bots": {
+                            "type": [ "number", "null" ]
+                          },
+                          "errors": {
+                            "type": [ "number", "null" ]
+                          },
+                          "complete": { "type": "boolean" }
+                        }
+                      }
+                    },
+                    "groups": { "type": "object" },
+                    "events": {
+                      "type": "array",
+                      "items": { "type": "array" }
+                    },
+                    "funnel": {
+                      "type": "array",
+                      "items": { "type": "array" }
+                    },
+                    "previous": {
+                      "type": [ "object", "null" ]
+                    },
+                    "monitoring": { "type": "object" },
+                    "cost": { "type": "object" }
+                  },
+                  "required": [
+                    "schema",
+                    "synthetic",
+                    "zone",
+                    "dates",
+                    "measurement",
+                    "stats",
+                    "timeline",
+                    "traffic",
+                    "monitoring",
+                    "cost"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": { "type": "string" }
+                  },
+                  "required": [ "error" ]
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "query",
+            "name": "site",
+            "schema": {
+              "type": "string",
+              "pattern": "^(all|[1-9][0-9]*)$"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "schema": { "type": "string", "format": "date" }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "schema": { "type": "string", "format": "date" }
+          },
+          {
+            "in": "query",
+            "name": "path",
+            "schema": { "type": "string" }
+          },
+          {
+            "in": "query",
+            "name": "src",
+            "schema": { "type": "string" }
+          },
+          {
+            "in": "query",
+            "name": "device",
+            "schema": { "type": "string" }
+          },
+          {
+            "in": "query",
+            "name": "country",
+            "schema": { "type": "string" }
+          },
+          {
+            "in": "query",
+            "name": "browser",
+            "schema": { "type": "string" }
+          },
+          {
+            "in": "query",
+            "name": "window",
+            "schema": {
+              "type": "integer",
+              "enum": [ 1, 3 ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "deployment",
+            "schema": { "type": "string" }
+          },
+          {
+            "in": "query",
+            "name": "definition",
+            "schema": { "type": "integer", "minimum": 1 }
+          },
+          {
+            "in": "query",
+            "name": "campaign",
+            "schema": { "type": "string" }
+          }
+        ]
+      }
+    },
+    "/api/v1/export": {
+      "get": {
+        "summary": "Download a report",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schema": { "const": 1 },
+                    "synthetic": { "type": "boolean" },
+                    "zone": { "type": "string" },
+                    "site": {
+                      "oneOf": [
+                        { "type": "integer", "minimum": 1 },
+                        { "const": "all" }
+                      ]
+                    },
+                    "generatedAt": { "type": "integer" },
+                    "dates": {
+                      "type": "object",
+                      "properties": {
+                        "from": { "type": "string", "format": "date" },
+                        "to": { "type": "string", "format": "date" },
+                        "n": { "type": "integer", "minimum": 1 },
+                        "days": {
+                          "type": "array",
+                          "items": { "type": "string", "format": "date" }
+                        }
+                      }
+                    },
+                    "measurement": {
+                      "type": "object",
+                      "properties": {
+                        "complete": { "type": "boolean" },
+                        "comparable": { "type": "boolean" },
+                        "visitors": { "type": "string" },
+                        "audience": { "type": "string" },
+                        "definitions": {
+                          "type": "array",
+                          "items": { "type": "object" }
+                        },
+                        "appliedFilters": { "type": "object" }
+                      }
+                    },
+                    "stats": {
+                      "type": "object",
+                      "properties": {
+                        "visitors": {
+                          "type": [ "number", "null" ]
+                        },
+                        "views": {
+                          "type": [ "number", "null" ]
+                        },
+                        "visits": {
+                          "type": [ "number", "null" ]
+                        },
+                        "goals": {
+                          "type": [ "number", "null" ]
+                        },
+                        "rate": {
+                          "type": [ "number", "null" ]
+                        },
+                        "errors": {
+                          "type": [ "number", "null" ]
+                        }
+                      },
+                      "required": [
+                        "visitors",
+                        "views",
+                        "visits",
+                        "goals",
+                        "rate",
+                        "errors"
+                      ]
+                    },
+                    "timeline": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "visitors": {
+                            "type": [ "number", "null" ]
+                          },
+                          "views": {
+                            "type": [ "number", "null" ]
+                          },
+                          "visits": {
+                            "type": [ "number", "null" ]
+                          },
+                          "goals": {
+                            "type": [ "number", "null" ]
+                          },
+                          "rate": {
+                            "type": [ "number", "null" ]
+                          },
+                          "errors": {
+                            "type": [ "number", "null" ]
+                          }
+                        },
+                        "required": [
+                          "visitors",
+                          "views",
+                          "visits",
+                          "goals",
+                          "rate",
+                          "errors"
+                        ]
+                      }
+                    },
+                    "traffic": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "day": { "type": "string", "format": "date" },
+                          "requests": {
+                            "type": [ "number", "null" ]
+                          },
+                          "bots": {
+                            "type": [ "number", "null" ]
+                          },
+                          "errors": {
+                            "type": [ "number", "null" ]
+                          },
+                          "complete": { "type": "boolean" }
+                        }
+                      }
+                    },
+                    "groups": { "type": "object" },
+                    "events": {
+                      "type": "array",
+                      "items": { "type": "array" }
+                    },
+                    "funnel": {
+                      "type": "array",
+                      "items": { "type": "array" }
+                    },
+                    "previous": {
+                      "type": [ "object", "null" ]
+                    },
+                    "monitoring": { "type": "object" },
+                    "cost": { "type": "object" }
+                  },
+                  "required": [
+                    "schema",
+                    "synthetic",
+                    "zone",
+                    "dates",
+                    "measurement",
+                    "stats",
+                    "timeline",
+                    "traffic",
+                    "monitoring",
+                    "cost"
+                  ]
+                }
+              },
+              "text/csv": {
+                "schema": { "type": "string" }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": { "type": "string" }
+                  },
+                  "required": [ "error" ]
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "query",
+            "name": "site",
+            "schema": {
+              "type": "string",
+              "pattern": "^(all|[1-9][0-9]*)$"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "schema": { "type": "string", "format": "date" }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "schema": { "type": "string", "format": "date" }
+          },
+          {
+            "in": "query",
+            "name": "path",
+            "schema": { "type": "string" }
+          },
+          {
+            "in": "query",
+            "name": "src",
+            "schema": { "type": "string" }
+          },
+          {
+            "in": "query",
+            "name": "device",
+            "schema": { "type": "string" }
+          },
+          {
+            "in": "query",
+            "name": "country",
+            "schema": { "type": "string" }
+          },
+          {
+            "in": "query",
+            "name": "browser",
+            "schema": { "type": "string" }
+          },
+          {
+            "in": "query",
+            "name": "window",
+            "schema": {
+              "type": "integer",
+              "enum": [ 1, 3 ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "deployment",
+            "schema": { "type": "string" }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "schema": {
+              "type": "string",
+              "enum": [ "csv", "json" ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "definition",
+            "schema": { "type": "integer", "minimum": 1 }
+          },
+          {
+            "in": "query",
+            "name": "campaign",
+            "schema": { "type": "string" }
+          }
+        ]
+      }
+    },
+    "/api/v1/alerts": {
+      "get": {
+        "summary": "Ordered incident transitions, up to 100 per call",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "transitions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "sequence": { "type": "integer", "minimum": 1 },
+                          "site": { "type": "integer", "minimum": 1 },
+                          "phase": {
+                            "type": "string",
+                            "enum": [ "opened", "recovered" ]
+                          },
+                          "at": { "type": "integer" },
+                          "kind": { "type": "string" },
+                          "detail": { "type": "string" },
+                          "id": { "type": "integer", "minimum": 1 }
+                        }
+                      }
+                    },
+                    "next": { "type": "integer" },
+                    "synthetic": { "type": "boolean" }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": { "type": "string" }
+                  },
+                  "required": [ "error" ]
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "query",
+            "name": "site",
+            "schema": {
+              "type": "string",
+              "pattern": "^(all|[1-9][0-9]*)$"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "schema": { "type": "integer", "minimum": 0 }
+          }
+        ]
+      }
+    },
+    "/api/v1/access": {
+      "get": {
+        "summary": "List grants and readers, owner only",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tokens": {
+                      "type": "array",
+                      "items": { "type": "object" }
+                    },
+                    "users": {
+                      "type": "array",
+                      "items": { "type": "object" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": { "type": "string" }
+                  },
+                  "required": [ "error" ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/configure": {
+      "post": {
+        "summary": "Update definitions",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "integer", "minimum": 1 },
+                    "host": { "type": "string" },
+                    "mode": {
+                      "type": "string",
+                      "enum": [ "logs", "browser", "both" ]
+                    },
+                    "privacy": {
+                      "type": "string",
+                      "enum": [ "counts", "daily" ]
+                    },
+                    "routes": {
+                      "type": "array",
+                      "items": { "type": "string" }
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": { "type": "string" }
+                    },
+                    "goal": {
+                      "type": [ "string", "null" ]
+                    },
+                    "funnel": {
+                      "type": "array",
+                      "items": { "type": "string" }
+                    },
+                    "referrers": {
+                      "type": "array",
+                      "items": { "type": "string" }
+                    },
+                    "created": { "type": "integer" }
+                  },
+                  "required": [ "id", "host", "mode", "privacy" ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": { "type": "string" }
+                  },
+                  "required": [ "error" ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "site": { "type": "integer", "minimum": 1 },
+                  "routes": {
+                    "type": "array",
+                    "items": { "type": "string" }
+                  },
+                  "events": {
+                    "type": "array",
+                    "items": { "type": "string" }
+                  },
+                  "goal": {
+                    "type": [ "string", "null" ]
+                  },
+                  "funnel": {
+                    "type": "array",
+                    "items": { "type": "string" }
+                  },
+                  "referrers": {
+                    "type": "array",
+                    "items": { "type": "string" }
+                  },
+                  "campaigns": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+                    },
+                    "maxItems": 32
+                  }
+                },
+                "required": [ "site" ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users": {
+      "post": {
+        "summary": "Create a site reader",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "integer", "minimum": 1 }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": { "type": "string" }
+                  },
+                  "required": [ "error" ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "site": { "type": "integer", "minimum": 1 },
+                  "login": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9_-]{2,32}$"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 14,
+                    "maxLength": 256,
+                    "format": "password",
+                    "writeOnly": true
+                  }
+                },
+                "required": [ "site", "login", "password" ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tokens": {
+      "post": {
+        "summary": "Issue a single-site credential",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "integer", "minimum": 1 },
+                    "secret": { "type": "string" }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": { "type": "string" }
+                  },
+                  "required": [ "error" ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "site": { "type": "integer", "minimum": 1 },
+                  "scope": {
+                    "type": "string",
+                    "enum": [ "read", "ingest" ]
+                  },
+                  "days": { "type": "integer", "minimum": 1, "maximum": 365 }
+                },
+                "required": [ "site", "scope", "days" ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/revoke": {
+      "post": {
+        "summary": "Revoke a reader or token",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "204": { "description": "Accepted without response body" },
+          "default": {
+            "description": "Request rejected or service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": { "type": "string" }
+                  },
+                  "required": [ "error" ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [ "token", "user" ]
+                  },
+                  "id": { "type": "integer", "minimum": 1 }
+                },
+                "required": [ "id", "type" ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rules": {
+      "post": {
+        "summary": "Change alert rules",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "204": { "description": "Accepted without response body" },
+          "default": {
+            "description": "Request rejected or service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": { "type": "string" }
+                  },
+                  "required": [ "error" ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "site": { "type": "integer", "minimum": 1 },
+                  "fail": { "type": "integer", "minimum": 1, "maximum": 20 },
+                  "recover": { "type": "integer", "minimum": 1, "maximum": 20 },
+                  "slow": { "type": "integer", "minimum": 10, "maximum": 60000 },
+                  "threshold": { "type": "number", "exclusiveMinimum": 0, "maximum": 100 }
+                },
+                "required": [ "site" ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ack": {
+      "post": {
+        "summary": "Change acknowledgement",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "204": { "description": "Accepted without response body" },
+          "default": {
+            "description": "Request rejected or service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": { "type": "string" }
+                  },
+                  "required": [ "error" ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "site": { "type": "integer", "minimum": 1 },
+                  "id": { "type": "integer", "minimum": 1 },
+                  "reopen": { "type": "boolean" }
+                },
+                "required": [ "site", "id" ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/costwire": {
+      "post": {
+        "summary": "Import one confirmed closed net allocation",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "204": { "description": "Accepted without response body" },
+          "default": {
+            "description": "Request rejected or service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": { "type": "string" }
+                  },
+                  "required": [ "error" ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "site": { "type": "integer", "minimum": 1 },
+                  "report": { "type": "object" },
+                  "project": { "type": "string" },
+                  "confirm": { "const": true }
+                },
+                "required": [ "site", "report", "project", "confirm" ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/events": {
+      "post": {
+        "summary": "Record an event with an ingest token or owner session",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accepted": {
+                      "enum": [ 0, 1 ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": { "type": "string" }
+                  },
+                  "required": [ "error" ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "site": { "type": "integer", "minimum": 1 },
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9_-]{12,96}$"
+                  },
+                  "kind": { "const": "event" },
+                  "name": { "type": "string" },
+                  "path": { "type": "string" },
+                  "at": {
+                    "oneOf": [
+                      { "type": "integer", "description": "Unix milliseconds" },
+                      { "type": "string", "format": "date-time" }
+                    ]
+                  }
+                },
+                "required": [ "site", "id", "kind", "name" ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/coverage": {
+      "post": {
+        "summary": "Confirm a closed source day or reopen one as an owner",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "responses": {
+          "204": { "description": "Accepted without response body" },
+          "default": {
+            "description": "Request rejected or service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": { "type": "string" }
+                  },
+                  "required": [ "error" ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "site": { "type": "integer", "minimum": 1 },
+                  "day": { "type": "string", "format": "date" },
+                  "source": {
+                    "type": "string",
+                    "enum": [ "browser", "logs" ]
+                  },
+                  "reopen": { "type": "boolean", "description": "Owners may reopen a confirmed source day." },
+                  "expected": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Optional count of all independently reconciled log records."
+                  }
+                },
+                "required": [ "site", "day", "source" ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/deployments": {
+      "post": {
+        "summary": "Record a release with an ingest token or owner session",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "responses": {
+          "204": { "description": "Accepted without response body" },
+          "default": {
+            "description": "Request rejected or service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": { "type": "string" }
+                  },
+                  "required": [ "error" ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "site": { "type": "integer", "minimum": 1 },
+                  "at": {
+                    "oneOf": [
+                      { "type": "integer", "description": "Unix milliseconds" },
+                      { "type": "string", "format": "date-time" }
+                    ]
+                  },
+                  "version": { "type": "string" }
+                },
+                "required": [ "site", "at", "version" ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/readyz": {
+      "get": {
+        "summary": "Report worker and configured source readiness",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": { "type": "boolean" }
+                  },
+                  "required": [ "ok" ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Source waiting for first check, stale or degraded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": { "type": "boolean" }
+                  },
+                  "required": [ "ok" ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": { "type": "string" }
+                  },
+                  "required": [ "error" ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/maintenance": {
+      "post": {
+        "summary": "Schedule or cancel a future check exclusion",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "204": { "description": "Accepted without response body" },
+          "default": {
+            "description": "Request rejected or service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": { "type": "string" }
+                  },
+                  "required": [ "error" ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "site": { "type": "integer", "minimum": 1 },
+                  "start": { "type": "integer", "description": "UTC milliseconds, inclusive" },
+                  "end": { "type": "integer", "description": "UTC milliseconds, exclusive" },
+                  "cancel": { "type": "integer", "minimum": 1 }
+                },
+                "required": [ "site" ],
+                "oneOf": [
+                  {
+                    "required": [ "start", "end" ]
+                  },
+                  {
+                    "required": [ "cancel" ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "session": { "type": "apiKey", "in": "cookie", "name": "ws_session" },
+      "token": { "type": "http", "scheme": "bearer" }
+    }
+  }
+}
