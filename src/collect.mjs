@@ -83,16 +83,28 @@ const combined=/^(\S+) \S+ \S+ \[([^\]]{1,50})\] "([A-Z]+) ([^"]+) HTTP\/[\d.]+"
 const extended=/^([A-Z]+) (\/[^"]*) HTTP\/[\d.]+ (\d{3}) (?:\d+|-) ([\d.]+) \S+ (\S+) (\S+) "([^"]*)"$/
 const anonymousLog=/^(\S+) "[A-Z]+ (\/[^"]*) HTTP\/[\d.]+" (\d{3}) (?:\d+|-) rid=\S+ rt=([\d.]+)$/
 const statusLog=/^(\S+) (\d{3}) ([\d.]+)$/
+// A rejected request may have no parsed method, URI or protocol. Only an explicit
+// Nginx placeholder with a real HTTP error is countable. It has no audience signal.
+const missingRequest=/^(\S+) \S+ \S+ \[([^\]]{1,50})\] "-(?: (?:-|\/other) -)?" ([45]\d\d) (?:\d+|-) "[^"]*" "[^"]*"(?: rt=(\d+(?:\.\d+)?|-))?(?: cc=(?:[A-Z]{2}|-))?$/
+const missingExtended=/^- - - ([45]\d\d) (?:\d+|-) ([\d.]+) \S+ (\S+) (\S+) "[^"]*"$/
 export function logFact(s,site,line,now=Date.now(),format='combined'){
   let ip='',ts,method,path='/',code,ref,ua,rt,country
   if(format==='combined'){
     const row=combined.exec(line)
-    if(!row)return null
-    ;[,ip,ts,method,path,code,ref,ua,rt,country]=row
+    if(row)[,ip,ts,method,path,code,ref,ua,rt,country]=row
+    else{
+      const missing=missingRequest.exec(line)
+      if(!missing)return null
+      ;[,ip,ts,code,rt]=missing
+    }
   }else if(format==='extended'){
     const row=extended.exec(line)
-    if(!row)return null
-    ;[,method,path,code,rt,ts,ip,ua]=row
+    if(row)[,method,path,code,rt,ts,ip,ua]=row
+    else{
+      const missing=missingExtended.exec(line)
+      if(!missing)return null
+      ;[,code,rt,ts,ip]=missing
+    }
   }else if(format==='anonymous'){
     const row=anonymousLog.exec(line)
     if(!row)return null
@@ -103,12 +115,12 @@ export function logFact(s,site,line,now=Date.now(),format='combined'){
     ;[,ts,code,rt]=row
   }else return null
   const at=format==='combined'?nginxTime(ts):/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:Z|[+-]\d\d:\d\d)$/.test(ts)?Date.parse(ts):NaN
-  if(!Number.isFinite(at)||(method&&!isIP(ip))||!path.startsWith('/')||+code<100||+code>599||at>now+30000)return null
+  if(!Number.isFinite(at)||(ip&&!isIP(ip))||!path.startsWith('/')||+code<100||+code>599||at>now+30000)return null
   if(rt&&rt!=='-'&&!/^\d+(\.\d+)?$/.test(rt))return null
   if(at<now-s.retention*DAY)return 'expired'
   const campaign=site.campaigns.length&&path.includes('?')?new URLSearchParams(path.slice(path.indexOf('?')+1).split('#')[0]).get('utm_campaign'):null
   const f=dimensions(s,site,{ip,path,ref,ua,country,campaign},at)
-  if(format==='status')f.path='(unavailable)'
+  if(!method&&format!=='anonymous')f.path='(unavailable)'
   const doc=method==='GET'&&[200,304].includes(+code)&&
     !/^\/(?:api|assets|static|_next)(?:\/|$)/i.test(path.split(/[?#]/)[0])&&!/\.(?!html?$)[a-z0-9]{1,12}$/i.test(path.split(/[?#]/)[0])
   return {...f,kind:doc?'document':'request',status:+code,value:rt&&rt!=='-'&&+rt<=3600?Math.round(+rt*1000):null}
@@ -165,7 +177,7 @@ export async function importLog(s,id,path,{now=Date.now(),refresh=false,format='
         for(const day of changed)invalidate.run(id,day)
         // Remember multiplicity at the last second, including across append boundaries.
         db.prepare('INSERT OR REPLACE INTO inputs(site,file,offset,anchor,rejected,updated,tail) VALUES(?,?,?,?,?,?,?)')
-          .run(id,file,offset,saved,stats.rejected,now,JSON.stringify([lastStamp,[...occurrences]]))
+          .run(id,file,offset,saved,stats.rejected,now,JSON.stringify([lastStamp,[...occurrences],2]))
       })
       batch=[]
     }
@@ -184,7 +196,10 @@ export async function importLog(s,id,path,{now=Date.now(),refresh=false,format='
     }
     if(!start.size)return stats
     // Verify prior bytes without parsing them. If the prefix changes, restart once.
-    const useCheckpoint=!refresh&&checkpoint?.tail&&checkpoint.offset>0
+    // Retry previously rejected input once after the parser upgrade. Existing
+    // observations use the same dedupe key and remain unchanged.
+    const tail=checkpoint?.tail&&JSON.parse(checkpoint.tail)
+    const useCheckpoint=!refresh&&tail&&checkpoint.offset>0&&(!checkpoint.rejected||tail[2]===2)
     let prefix=useCheckpoint?checkpoint.offset:0,carry=Buffer.alloc(0)
     let matched=!prefix,read=0
     const options={start:0,end:start.size-1,autoClose:false}
@@ -206,7 +221,7 @@ export async function importLog(s,id,path,{now=Date.now(),refresh=false,format='
           matched=offset===prefix&&mac(s.secret,digest.copy().digest('hex'))===checkpoint.anchor
           if(!matched)break
           stats.rejected=checkpoint.rejected
-          const [last,counts]=JSON.parse(checkpoint.tail)
+          const [last,counts]=tail
           lastStamp=last;occurrences=new Map(counts)
           continue
         }

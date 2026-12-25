@@ -149,6 +149,31 @@ test('nonstandard access formats keep response timing and never invent an identi
  assert.equal(a.value,5)
  assert.equal(logFact(s,site,'bad data',now,'anonymous'),null)
 })
+test('Nginx missing request fields count only genuine HTTP errors and recover old rejections once',async t=>{
+ const {s,connect,cfg,dir}=fixture(t)
+ connect(['shop.example'])
+ const site=s.site(1)
+ const raw=line.replace('GET /docs?private=marker HTTP/1.1','- - -').replace('200 123','400 0')
+ const extended='- - - 400 0 0.000 req 2026-11-30T14:40:01+00:00 192.0.2.1 "Mozilla/5.0 Firefox/122"'
+ for(const [input,format] of [[raw.trim(),'combined'],[extended,'extended']]){
+   const fact=logFact(s,site,input,now,format)
+   assert.equal(fact.class,'unknown')
+   assert.equal(fact.kind,'request')
+   assert.equal(fact.visitor,null)
+   assert.equal(fact.path,'(unavailable)')
+   assert.equal(fact.status,400)
+   assert.equal(logFact(s,site,input.replace('400 0','200 0'),now,format),null)
+ }
+ writeFileSync(join(dir,'shop.log'),line+raw)
+ await collectNginx(s,cfg,dir,now)
+ // Model the old checkpoint, retaining the first accepted record.
+ s.db.exec("DELETE FROM facts WHERE status=400; UPDATE inputs SET tail=json_remove(tail,'$[2]'),rejected=1")
+ const {cycle}=await import('../src/jobs.mjs')
+ const manual={sources:[{host:site.host,log:'shop.log'}]}
+ await cycle(s,manual,dir,now)
+ assert.equal(s.db.prepare('SELECT count(*) n FROM facts').get().n,2)
+ assert.equal(s.db.prepare('SELECT rejected FROM inputs').get().rejected,0)
+})
 test('only an owner can review and enroll hosts, and client paths are never used',async t=>{
  const {s,cfg}=fixture(t)
  const origin='http://127.0.0.1:4317'

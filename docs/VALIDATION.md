@@ -2,7 +2,7 @@
 
 ## Nginx discovery in 0.1.0-rc.4
 
-All 44 Node tests passed on Windows and Linux with synthetic inputs. An isolated Ubuntu instance used Nginx, a private systemd socket and a separate importer with read-only file descriptors. It exercised direct and inherited access logs, anonymous request timing, a staging exclusion, redirect filtering, rotation, replay, service readiness and a separate installation and recovery drill. The browser suite passed in Chromium, WebKit and Firefox with a reverse proxy prefix. It covered owner selection, the mixed-selection checkbox, counts-only fallback and a narrow layout. The discovery dialog had no reported axe-core violations on those three runs.
+All 45 Node tests passed on Windows and Linux with synthetic inputs. An isolated Ubuntu instance used Nginx, a private systemd socket and a separate importer with read-only file descriptors. It exercised direct and inherited access logs, anonymous request timing, a staging exclusion, redirect filtering, rotation, replay, service readiness and a separate installation and recovery drill. The browser suite passed in Chromium, WebKit and Firefox with a reverse proxy prefix. It covered owner selection, the mixed-selection checkbox, counts-only fallback and a narrow layout. The discovery dialog had no reported axe-core violations on those three runs.
 
 These tests used a temporary host and synthetic domains. They do not establish completeness of any real website's traffic. No archived or shared access log can be attributed solely by page size, URL or user-agent similarity.
 
