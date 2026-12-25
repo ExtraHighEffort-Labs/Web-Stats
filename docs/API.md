@@ -91,6 +91,10 @@ Cookie-authenticated POST requests must send the configured Origin. Use `applica
 
 ### Connection status
 
+An owner session outside demo mode can call `GET /api/v1/nginx` to review the current site inventory. This returns `enabled`, a `revision` when enabled and `sites` with host, eligibility state, estimate support and existing privacy mode. It never returns filesystem paths or configuration text. `available` and `existing` can be selected. A connected site can be submitted again without duplication.
+
+Send an authenticated `POST /api/v1/nginx` with a matching Origin, the latest `revision`, a `hosts` array of up to 50 distinct domain names and `privacy` set to `counts` or `daily`. The server resolves all logs from the operator inventory. A stale revision or unavailable selection returns 409 and leaves the whole batch unchanged. Existing sites retain their settings. New anonymous sites always use counts. A 200 response contains `connected`, the numeric IDs newly linked. Import is asynchronous. A mapping does not establish that any requests have arrived.
+
 Use an owner session outside demo mode for `GET /api/v1/connection?site=1`. This lightweight read shares the reporting limit. It never contacts the website. `browserAt` is the latest accepted browser pageview and `logsAt` is the latest logged request, both in Unix milliseconds. Missing values are null. Compare them with `now` from the same response. `collector` describes the latest periodic log scan, when available.
 
 `monitor` includes the source (`dashboard` or `file`), enabled flag, path, seconds, locked flag, current state and last recorded result. The possible states are `off`, `pending`, `up`, `down`, `stale` and `unavailable`. A previous result can remain in `last` after a pause or failed DNS lookup. Use `state` for current status. No setup action attests closed-day coverage.

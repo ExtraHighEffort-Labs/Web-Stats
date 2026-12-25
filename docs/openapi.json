@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Web-Stats local API",
-    "version": "0.1.0-rc.3",
+    "version": "0.1.0-rc.4",
     "description": "Requests with session cookies require an exact matching Origin on POST. Read and ingest tokens have separate permissions. See API.md for scope, limits and measurement rules."
   },
   "servers": [
@@ -225,6 +225,46 @@
               }
             }
           }
+        }
+      }
+    },
+    "/api/v1/nginx": {
+      "get": {
+        "summary": "Review Nginx discovery candidates outside the demo",
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": { "description": "Host inventory without log paths", "content": { "application/json": { "schema": {
+            "type": "object", "required": ["enabled", "sites"], "properties": {
+              "enabled": { "type": "boolean" }, "revision": { "type": "string" },
+              "sites": { "type": "array", "items": { "type": "object", "required": ["host","state","estimates","privacy"], "properties": {
+                "host": { "type": "string" }, "state": { "type": "string" }, "estimates": { "type": "boolean" },
+                "privacy": { "enum": ["daily","counts",null] }
+              } } }
+            }
+          } } } },
+          "401": { "description": "Authentication required" },
+          "403": { "description": "Owner session required" },
+          "503": { "description": "Inventory unavailable" }
+        }
+      },
+      "post": {
+        "summary": "Connect a selected batch of Nginx hosts",
+        "security": [{ "session": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object", "required": ["revision","privacy","hosts"], "properties": {
+            "revision": { "type": "string" }, "privacy": { "enum": ["counts","daily"] },
+            "hosts": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 50, "uniqueItems": true }
+          }
+        } } } },
+        "responses": {
+          "200": { "description": "Newly connected site IDs", "content": { "application/json": { "schema": {
+            "type": "object", "required": ["connected"], "properties": { "connected": { "type": "array", "items": { "type": "integer" } } }
+          } } } },
+          "400": { "description": "Invalid selection" },
+          "401": { "description": "Authentication required" },
+          "403": { "description": "Owner session, matching origin and active discovery required" },
+          "409": { "description": "Inventory changed or site ineligible" },
+          "503": { "description": "Inventory unavailable" }
         }
       }
     },

@@ -604,7 +604,7 @@ function costs(){
  <div class="between wrap"><p class="dim">${esc(c.quality)}</p>${add}</div>`
 }
 function body(){
- if(!siteList.length&&S.screen!=='settings')return blank('Connect your first website','Enter your domain, copy one script and visit your site. Web-Stats will show when the first pageview arrives.',owner?btn('add',icon('plus')+'Add website','primary'):'')
+ if(!siteList.length&&S.screen!=='settings')return blank('Connect your first website',account.nginx?'Choose a site from Nginx or add a domain to install the browser script.':'Enter your domain, copy one script and visit your site. Web-Stats will show when the first pageview arrives.',owner?discoverButton()+btn('add',icon('plus')+'Add website',account.nginx?'btn':'primary'):'')
  const content={
   overview,live,bots:()=>trafficMix()+pairsTable('Classification evidence',D.bots)+pairsTable('HTTP errors by route',D.routes),
   goals:goalView,funnel:goalView,monitor,health,alerts,costs,settings,
@@ -957,10 +957,47 @@ function editFilter(){
  }
 }
 const input=(name,label,val='',extra='')=>`<label>${label}<input name="${name}" value="${esc(val)}" ${extra}></label>`
+const discoverButton=()=>account.nginx&&owner&&!account.synthetic?btn('nginx',icon('search')+'Discover sites','primary'):''
+async function discoverSites(){
+ openBox('Nginx websites','<p id="inventory-progress" role="status">Reading the latest inventory…</p>','discovery')
+ const loading=$('#inventory-progress',modal)
+ try{
+  const data=await api(pageAPI+'nginx')
+  if(!modal.open||!loading.isConnected||modal.hasAttribute('data-closing'))return
+  const reasons={managed:'Managed by host',shared:'Needs a separate log',ambiguous:'Check log ownership',browser:'Browser only',
+    connected:'Connected',anonymous:'Requires counts only',changed:'Log mapping changed',missing:'No longer detected',permission:'Needs read access',
+    unsupported:'Unsupported format',outside:'Outside log directory','no-log':'No access log',existing:'Use existing settings'}
+  const available=data.sites.filter(r=>['available','existing'].includes(r.state))
+  const others=data.sites.filter(r=>!available.includes(r))
+  const rows=others.map(r=>`<li><span>${esc(r.host)}</span><small class="${r.state==='connected'?'good':''}">${esc(reasons[r.state]||'Check configuration')}</small></li>`).join('')
+  const summary=`<div class="between wrap"><b>${available.length} available · ${data.sites.filter(x=>x.state==='connected').length} connected</b>${btn('nginx','Refresh','plain')}</div>`
+  const rest=rows?`<ul class="nginx-list">${rows}</ul>`:''
+  if(!available.length)return openBox('Nginx websites',summary+(rest||'<p>No websites found. Check the discovery job on your host.</p>'),'discovery')
+  const choices=available.map(r=>`<label><input name="hosts" type="checkbox" value="${esc(r.host)}"><span>${esc(r.host)}</span><small>${r.privacy?'Existing · '+esc(r.privacy):r.estimates?'Access log':'Anonymous · counts'}</small></label>`).join('')
+  openBox('Nginx websites',summary+form('nginx',`
+   <input type="hidden" name="revision" value="${esc(data.revision)}">
+   <fieldset class="nginx-choices"><legend>Choose websites to connect</legend>
+   <label><input id="nginx-all" type="checkbox" autofocus>Select all available</label>${choices}</fieldset>
+   <label>Privacy for new sites<select name="privacy"><option value="counts">Counts only</option><option value="daily">Daily estimates where supported</option></select></label>
+   <small>Daily estimates group an address and browser signature for one site and day. Anonymous logs only count requests. Existing settings stay unchanged. No tracking script is installed.</small>
+   ${rows?`<details class="setup-help"><summary>Other sites (${others.length})</summary>${rest}</details>`:''}`,'Connect selected'),'discovery')
+  const allSites=$('#nginx-all',modal),checks=all('[name=hosts]',modal)
+  const update=()=>{
+   const count=checks.filter(el=>el.checked).length
+   allSites.indeterminate=count>0&&count<checks.length
+   allSites.checked=count===checks.length
+   $('[type=submit]',modal).textContent=count?'Connect '+count+(count===1?' website':' websites'):'Connect selected'
+  }
+  allSites.onchange=()=>{for(const box of checks)box.checked=allSites.checked;update()}
+  for(const box of checks)box.onchange=update
+ }catch(error){
+  if(loading.isConnected&&modal.open)openBox('Nginx websites',`<p role="alert" class="form-error">${esc(error.message)}</p>${btn('nginx','Try again')}`,'discovery')
+ }
+}
 function settings(){
  const rows=siteList.map(a=>row(esc(a.host),`#${a.id} · ${a.mode} · ${a.privacy} · ${a.latest?'Last event '+stampTime(a.latest):'Waiting for data'}${a.collector?' · Log import '+a.collector.state+(a.collector.rejected?' · '+a.collector.rejected+' rejected':''):''}${a.probe?' · '+(a.probe==='ok'?'Check recorded':'Checks '+a.probe):''}${a.delivery?' · Webhook · '+(a.delivery.pending-a.delivery.failed)+' pending · '+a.delivery.failed+' failed':''}`,
   `<div class="row wrap">${btn('instructions:'+a.id,'Setup')}${owner&&!account.synthetic?btn('coverage:'+a.id,'Coverage','plain'):''}${owner?btn('config:'+a.id,'Configure','plain'):''}</div>`)).join('')
- return `<div class="settings-list stack">${box('Websites',owner&&!account.synthetic?btn('add',icon('plus')+'Add website','plain'):'',pad(rows||'<small>No sites configured</small>'))}
+ return `<div class="settings-list stack">${box('Websites',discoverButton()||(owner&&!account.synthetic?btn('add',icon('plus')+'Add website','plain'):''),pad(rows||'<small>No sites configured</small>'))}
  ${box('Account','',pad(row(esc(account.login),owner?'Owner':'Single-site reader',btn('logout','Sign out'))+
  row('Appearance',dark()?'Dark':'Light',btn('theme','Switch theme'))+
  (owner?row('Access','Manage read-only members and API credentials',btn('access','Manage')):'')))}
@@ -1021,7 +1058,8 @@ function instructions(id,monitorOnly=false){
   <details class="setup-help"><summary>Routes &amp; events</summary>
    <p>Listed routes appear by name. Other paths become (other). Edit allowed routes and events in Settings → Configure, then replace this snippet.</p>
    ${a.events.length?`<p>Example event <code>window.webStats?.('${esc(a.events[0])}')</code></p>`:''}</details>`):''
- const logSetup=logs?step('pages','Connect access logs',`<p>Mount a dedicated combined log read-only. Merge this source into your collector file and restart Web-Stats.</p><pre>${esc(JSON.stringify(config))}</pre>`):''
+ const logSetup=!logs?'':a.nginx?step('pages','Nginx access log','<p>The importer reads the linked log automatically. Check the latest activity below.</p>'):
+   step('pages','Connect access logs',`<p>Mount a dedicated combined log read-only. Merge this source into your collector file and restart Web-Stats.</p><pre>${esc(JSON.stringify(config))}</pre>`)
  openBox((monitorOnly?'Uptime for ':'Collect from ')+esc(a.host),`
   <div class="setup-flow" tabindex="-1" autofocus>
    ${tracking}${logSetup}
@@ -1207,6 +1245,7 @@ function pop(action){
   case 'copy-script':copyScript();break
   case 'verify':connectionWatch?.update();break
   case 'add':configure();break
+  case 'nginx':discoverSites();break
   case 'config':configure(+v);break
   case 'editgoal':configure(S.site);break
   case 'access':access().catch(e=>notify(e.message));break
@@ -1253,6 +1292,16 @@ async function submitForm(e){
  let after
  try{
   switch(target.dataset.form){
+   case 'nginx':{
+    const hosts=f.getAll('hosts')
+    if(!hosts.length)throw Error('Choose at least one available website.')
+    const r=await api(pageAPI+'nginx',{hosts,privacy:get('privacy'),revision:get('revision')})
+    await reloadSites()
+    S.screen='settings'
+    if(!S.site&&siteList.length===1)S.site=siteList[0].id
+    after=()=>notify(r.connected.length+' connected. Waiting for the next scan.')
+    break
+   }
    case 'filter':if(get('val'))S.filters[get('dim')]=get('val');break
    case 'dates':{
     const a=ordinal(get('start')),b=ordinal(get('end'))

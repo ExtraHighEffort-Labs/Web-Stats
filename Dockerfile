@@ -5,7 +5,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts --omit=dev --no-audit --no-fund
 
 FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS runtime
-LABEL org.opencontainers.image.title="Web-Stats" org.opencontainers.image.version="0.1.0-rc.3" org.opencontainers.image.licenses="Apache-2.0"
+LABEL org.opencontainers.image.title="Web-Stats" org.opencontainers.image.version="0.1.0-rc.4" org.opencontainers.image.licenses="Apache-2.0"
 RUN apk add --no-cache 'libstdc++>=15.2.0-r9' 'libgcc>=15.2.0-r9' \
     'busybox>=1.38.0-r13' 'busybox-binsh>=1.38.0-r13' 'ssl_client>=1.38.0-r13' \
     && addgroup -g 1000 node && adduser -D -u 1000 -G node node
@@ -17,7 +17,7 @@ RUN mkdir -p /data /logs && chown node:node /data && chmod 700 /data
 COPY --from=dependencies /build/node_modules/web-vitals/dist/web-vitals.iife.js ./node_modules/web-vitals/dist/web-vitals.iife.js
 COPY --from=dependencies /build/node_modules/web-vitals/package.json /build/node_modules/web-vitals/LICENSE ./node_modules/web-vitals/
 COPY package.json package-lock.json LICENSE NOTICE THIRD-PARTY-NOTICES.md ./
-COPY src/core.mjs src/collect.mjs src/costs.mjs src/demo.mjs src/monitor.mjs src/notifications.mjs src/reports.mjs src/reader.mjs src/check.mjs src/jobs.mjs src/server.mjs src/store.mjs src/cli.mjs ./src/
+COPY src/core.mjs src/collect.mjs src/costs.mjs src/demo.mjs src/monitor.mjs src/notifications.mjs src/reports.mjs src/reader.mjs src/check.mjs src/jobs.mjs src/nginx.mjs src/server.mjs src/store.mjs src/cli.mjs ./src/
 COPY web/index.html web/ui.js web/style.css web/tracker.js ./web/
 USER node
 EXPOSE 4317

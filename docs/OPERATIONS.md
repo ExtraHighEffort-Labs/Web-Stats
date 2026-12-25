@@ -34,9 +34,35 @@ Terminate TLS at your reverse proxy. Forward the configured Host exactly, includ
 
 A machine running only a dashboard can have no external network access. A scheduled HTTPS probe requires DNS and network access to the configured site. Enabling a probe can create log entries on that site. Do not enable one without authorization. Exclude unrelated domains and monitoring traffic from your input log where appropriate.
 
+## Discover Nginx websites
+
+Discovery is opt-in. The operator supplies the output of `nginx -T` to an offline parser. It reads the effective HTTP virtual hosts, included files, logging directives and supported formats. It never executes Nginx or opens a log selected by a browser. Only the reduced inventory is saved. Never save or send the raw configuration dump. It can contain credentials.
+
+In Bash, start in the package directory with Node installed. The account running the scanner needs permission to inspect the Nginx configuration. Use a private inventory directory readable by the service. Replace `/var/log/nginx` with the actual log root used by the virtual hosts.
+
+```bash
+set -eo pipefail
+umask 077
+mkdir -p nginx-inventory
+tmp=$(mktemp nginx-inventory/.scan.XXXXXX)
+trap 'rm -f "$tmp"' EXIT
+sudo nginx -T | node src/cli.mjs discover-nginx /var/log/nginx > "$tmp"
+mv "$tmp" nginx-inventory/sites.json
+```
+
+Run the scan after configuration changes or schedule it with a host timer. Set `WS_NGINX_CATALOG` to the absolute path of this JSON file and `WS_LOG_DIR` to a dedicated directory of approved read-only log files with the same basenames. Ensure the runtime user can read both the directory and files after rotation. In Docker, make these available to UID 1000 using a specific group or ACL, then run `docker compose -f compose.yaml -f compose.nginx.yaml up --build -d`. Mount only the selected files in `./logs`. A directory mount for the inventory lets the service see atomic replacements.
+
+Open **Settings → Discover sites** as the owner. Review and select the domains, choose the privacy mode and connect them. New domains remain unselected until approved. On the host, an alternative is `node src/cli.mjs connect-nginx daily shop.example app.example` with the same environment and data directory. Replace `daily` with `counts` to disable visitor identifiers. The explicit `--all` in place of hostnames enrolls all available new domains, including any test or private domains in the inventory. Review the inventory before using it.
+
+The scanner requires an unambiguous association with one log. A mixed log without a hostname cannot be attributed reliably. Give each host a dedicated file and scan again. A changed mapping, missing log, expired inventory or new file permission requirement stops that input. Check **Setup** for the last observed request and **Settings** for the import state. Connection alone does not attest historical coverage. After restore, review and reconnect sources before resuming imports.
+
+The parser recognizes Nginx combined and compatible redacted layouts, a method-first format with timestamp, duration, address and agent, and two anonymous ISO timestamp formats. Anonymous records supply requests, HTTP status and timing, with no visitor estimates. Wildcard hosts, redirect-only aliases and catch-all servers are skipped. Arbitrary maps and conditional destinations are not inferred. A conditional log may use a simple default-off `map $server_name` with one literal host set to 1.
+
+For an isolated Linux importer, set `WS_NGINX_EXTERNAL=1` on the dashboard and run `node src/cli.mjs collect-nginx --inherited` on a timer with the same database and inventory. Pass only read-only descriptors using systemd `OpenFile=/var/log/nginx/shop.log:shop.log:read-only` and a separate `OpenFile=/var/log/nginx/shop.log.1:shop.log.1:read-only,graceful` for the first rotation. The descriptor names are the exact basenames. Refresh in less than 90 seconds, account for your rotation policy and restrict the importer to local files with no network. Keep the log directory inaccessible to the dashboard. The default collector uses regular read-only files and numeric rotations, including gzip files.
+
 ## Read-only collection
 
-Create the website before configuring its source. One file must belong to one site. Only Nginx combined format below is supported. Supply a sanitized path and a referrer origin when possible. The optional suffixes give response time in seconds and an uppercase ISO country code.
+For manual configuration, create the website before configuring its source. One file must belong to one site. Manual import expects the Nginx combined format below. Supply a sanitized path and a referrer origin when possible. The optional suffixes give response time in seconds and an uppercase ISO country code.
 
 ```text
 192.0.2.8 - - [18/Nov/2026:14:10:00 +0000] "GET /docs HTTP/1.1" 200 1240 "https://search.example/" "Mozilla/5.0 Chrome/130" rt=0.124 cc=GB

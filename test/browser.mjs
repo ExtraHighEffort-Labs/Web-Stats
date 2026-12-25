@@ -34,7 +34,13 @@ async function run(ctx,demo){
  reserve.listen(0,'127.0.0.1');await once(reserve,'listening')
  const {port}=reserve.address();await new Promise(resolve=>reserve.close(resolve))
  const origin='http://127.0.0.1:'+port
- const srv=httpService(store,{origin,readReport:readerWorker.read})
+ const catalog=join(home,'nginx.json')
+ if(!demo)writeFileSync(catalog,JSON.stringify({version:1,sites:[
+  {host:'alpha.example',log:'alpha.log',format:'combined'},
+  {host:'status.example',log:'status.log',format:'status'},
+  {host:'shared.example',reason:'shared'}
+ ]}))
+ const srv=httpService(store,{origin,readReport:readerWorker.read,catalog:demo?undefined:catalog})
  const prefix=process.env.WS_TEST_SUBPATH==='1'?'/tools/analytics':''
  const base=origin+prefix
  if(prefix)srv.prependListener('request',req=>{
@@ -225,6 +231,30 @@ async function run(ctx,demo){
      await page.locator('#trend').waitFor()
      await page.setViewportSize({width:1366,height:930})
      emit('PASS domain-only setup, explicit checks, independent automatic verification, script copy and selection fallback')
+     await click('go:settings');await idle()
+     await click('nginx')
+     const list=page.locator('[data-form="nginx"]')
+     await list.waitFor()
+     assert.equal(await list.locator('[name=hosts]').count(),2)
+     await list.locator('[name=hosts]').first().check()
+     assert(await page.locator('#nginx-all').evaluate(el=>el.indeterminate))
+     await page.locator('#nginx-all').focus()
+     await page.keyboard.press('Space')
+     assert.equal(await list.locator('[name=hosts]:checked').count(),2)
+     await list.locator('[name=privacy]').selectOption('daily')
+     await page.setViewportSize({width:390,height:800})
+     await list.locator('summary').click()
+     await list.getByText('Needs a separate log').waitFor()
+     await axe('nginx discovery')
+     assert(await page.locator('#overlay').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+     await submit();await idle()
+     assert.equal(store.site(3).privacy,'daily')
+     assert.equal(store.site(4).privacy,'counts')
+     await click('nginx')
+     await page.getByText('0 available · 2 connected').waitFor()
+     await page.keyboard.press('Escape');await idle()
+     await page.setViewportSize({width:1366,height:930})
+     emit('PASS keyboard multi-select, restricted shared site, anonymous mode and mobile discovery')
      await click('logout');await page.locator('#account').waitFor()
      emit('PASS credential display, clearing on close and interrupted session during issuance')
      emit('PASS owner bootstrap, empty workspace, onboarding, access and sign-out')

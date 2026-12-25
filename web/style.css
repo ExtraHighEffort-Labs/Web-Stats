@@ -952,6 +952,15 @@ dialog:is([data-kind=connect],[data-kind=connection]) .dialoghead button{flex:no
 #setup-monitor form.stack{gap:5px}
 #setup-monitor .flex small{display:block}
 #copy-result{color:var(--good)}
+dialog[data-kind=discovery]{width:min(460px,calc(100% - 22px))}
+.nginx-choices,.nginx-list{border:0;margin:0;min-width:0;padding:0;list-style:none}
+.nginx-choices legend{padding:0;color:var(--dim);font-size:12px}
+dialog .nginx-choices label,.nginx-list li{display:flex;align-items:center;gap:8px;min-height:38px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+dialog .nginx-choices label{align-items:center;cursor:pointer}
+.nginx-choices label:hover{background:var(--soft)}
+dialog .nginx-choices input[type=checkbox]{margin:0;width:16px;height:16px;flex:none;padding:0;accent-color:var(--hot)}
+.nginx-list small,.nginx-choices small{margin-left:auto;text-align:end;flex-shrink:0;max-width:43%}
+@media(pointer:coarse){dialog .nginx-choices label{min-height:44px}}
 .open-site{display:inline-flex;align-items:center;gap:4px;min-height:28px;font-size:12px;color:var(--hot);margin-inline-start:auto}
 .open-site svg{transform:rotate(-45deg)}
 #setup-monitor button[aria-disabled=true]{cursor:progress}

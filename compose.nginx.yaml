@@ -1,0 +1,8 @@
+services:
+  web-stats:
+    environment:
+      WS_NGINX_CATALOG: /inventory/sites.json
+      WS_LOG_DIR: /logs
+    volumes:
+      - ./nginx-inventory:/inventory:ro
+      - ./logs:/logs:ro

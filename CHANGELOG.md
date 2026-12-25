@@ -1,5 +1,11 @@
 # Changes
 
+## 0.1.0-rc.4 · Unreleased
+
+- Discover virtual hosts from Nginx configuration, review candidate sites in Settings and connect multiple hosts at once. Inventory changes cannot silently redirect existing sites to different logs.
+- Recognize dedicated combined, redacted, extended and anonymous access formats. Anonymous sites show request counts only. Shared or unsupported logs stay unconnected.
+- Run a separate importer with named read-only log descriptors on Linux. The dashboard can remain isolated from server logs. Restoring a backup removes automatic log bindings and preserves observations.
+
 ## 0.1.0-rc.3 · Unreleased
 
 - Support installation under a reverse proxy directory and optional systemd socket activation. Dashboard resources, exports and tracker submissions stay under their configured path.

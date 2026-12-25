@@ -6,14 +6,14 @@ import assert from 'node:assert/strict'
 
 const base=fileURLToPath(new URL('../',import.meta.url))
 const allowed=[
- '.gitignore','.dockerignore','Dockerfile','compose.yaml','compose.image.yaml','compose.sources.yaml','collector.example.json',
+ '.gitignore','.dockerignore','Dockerfile','compose.yaml','compose.image.yaml','compose.sources.yaml','compose.nginx.yaml','collector.example.json',
  'package.json','package-lock.json','README.md','LICENSE','NOTICE','RELEASE-KEY.pem','CHANGELOG.md','SECURITY.md','THIRD-PARTY-NOTICES.md',
  'docs/API.md','docs/openapi.json','docs/OPERATIONS.md','docs/MEASUREMENTS.md','docs/VALIDATION.md',
  'docs/images/overview.png','docs/images/dark.png','docs/images/mobile.png','docs/images/monitor.png',
  'src/core.mjs','src/collect.mjs','src/costs.mjs','src/demo.mjs','src/monitor.mjs','src/reports.mjs',
- 'src/reader.mjs','src/check.mjs','src/jobs.mjs','src/notifications.mjs','src/server.mjs','src/store.mjs','src/cli.mjs',
+ 'src/reader.mjs','src/check.mjs','src/jobs.mjs','src/nginx.mjs','src/notifications.mjs','src/server.mjs','src/store.mjs','src/cli.mjs',
  'web/index.html','web/ui.js','web/style.css','web/tracker.js',
- 'test/release.test.mjs','test/measurement.test.mjs','test/service.test.mjs','test/tracker.test.mjs','test/browser.mjs',
+ 'test/release.test.mjs','test/measurement.test.mjs','test/nginx.test.mjs','test/service.test.mjs','test/tracker.test.mjs','test/browser.mjs',
  'scripts/package.mjs','scripts/container.mjs','scripts/load.mjs','scripts/benchmark.mjs','scripts/smoke.mjs'
 ]
 const checks=[]

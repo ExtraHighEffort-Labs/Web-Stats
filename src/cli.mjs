@@ -2,7 +2,8 @@ import {resolve,join} from 'node:path'
 import {mkdirSync,existsSync} from 'node:fs'
 import {Worker} from 'node:worker_threads'
 import {database,snapshot,restore,integrity,eraseSite} from './store.mjs'
-import {config,ready} from './jobs.mjs'
+import {config,ready,collectNginx,inheritedLogs} from './jobs.mjs'
+import {discoverNginx,readCatalog,connectNginx,nginxStatus} from './nginx.mjs'
 import {activateWebhook,webhookConfig} from './notifications.mjs'
 import {seed} from './demo.mjs'
 import {issueSetup,httpService} from './server.mjs'
@@ -20,10 +21,22 @@ const file=join(dir,demo?'demo.sqlite':'web-stats.sqlite')
 const options={demo,zone:env.WS_ZONE,retention:Number(env.WS_RETENTION||90)}
 async function main(){
   if(cmd==='help'){
-    console.log('Web-Stats · setup | serve | demo | validate | import SITE FILE | seal SITE DAY SOURCE | backup NEW_FILE | restore BACKUP | upgrade | reset-password | erase-site SITE EXACT_HOST')
+    console.log('Web-Stats · setup | serve | demo | validate | discover-nginx [LOG_ROOT] | connect-nginx counts|daily HOST... | collect-nginx [--inherited] | import SITE FILE | seal SITE DAY SOURCE | backup NEW_FILE | restore BACKUP | upgrade | reset-password | erase-site SITE EXACT_HOST')
     return
   }
-  if(cmd==='validate'){config(env.WS_CONFIG);console.log('Configuration parsed');return}
+  if(cmd==='discover-nginx'){
+    requireThat(!process.stdin.isTTY&&args.length<=1,'Pipe nginx -T into discover-nginx.')
+    const chunks=[]
+    let size=0
+    for await(const chunk of process.stdin){
+      size+=chunk.length
+      requireThat(size<=16*1024*1024,'Configuration exceeds 16 MiB')
+      chunks.push(chunk)
+    }
+    console.log(JSON.stringify(discoverNginx(Buffer.concat(chunks).toString(),args[0])))
+    return
+  }
+  if(cmd==='validate'){config(env.WS_CONFIG);readCatalog(env.WS_NGINX_CATALOG);console.log('Configuration parsed');return}
   if(cmd==='restore'){
     requireThat(args[0],'Specify a backup.')
     mkdirSync(dir,{recursive:true,mode:0o700})
@@ -43,10 +56,29 @@ async function main(){
     s.close()
     console.log({before:previous,after:integrity(file),backup:recovery});return
   }
-  requireThat(['serve','setup','welcome','demo','reset-password','import','seal','erase-site'].includes(cmd),'Unknown command')
+  requireThat(['serve','setup','welcome','demo','reset-password','import','seal','erase-site','connect-nginx','collect-nginx'].includes(cmd),'Unknown command')
   const cfg=demo?{sources:[]}:config(env.WS_CONFIG)
+  if(!demo){cfg.catalog=env.WS_NGINX_CATALOG;cfg.external=env.WS_NGINX_EXTERNAL==='1'}
   const s=database(file,options)
   try{
+    if(cmd==='connect-nginx'){
+      const catalog=readCatalog(cfg.catalog)
+      requireThat(!demo&&catalog,'Configure a non-demo Nginx inventory.')
+      const [privacy,...hosts]=args
+      const list=nginxStatus(s,catalog,cfg.sources)
+      const selected=hosts.length===1&&hosts[0]==='--all'?list.sites.filter(r=>r.state==='available').map(r=>r.host):hosts
+      requireThat(['counts','daily'].includes(privacy)&&hosts.length>0,'Choose privacy and a site list.')
+      const result=selected.length?connectNginx(s,catalog,cfg.sources,{privacy,hosts:selected,revision:list.revision}):{connected:[]}
+      console.log(JSON.stringify({connected:result.connected.length}))
+      return
+    }
+    if(cmd==='collect-nginx'){
+      requireThat(!demo&&cfg.catalog&&args.length<=1&&(!args.length||args[0]==='--inherited'),'Choose an Nginx inventory and collector mode.')
+      s.ranges=vendorRanges(cfg.vendors)
+      const result=await collectNginx(s,cfg,resolve(env.WS_LOG_DIR||'logs'),Date.now(),args.length?inheritedLogs(env):undefined)
+      console.log(JSON.stringify(result))
+      return
+    }
     if(cmd==='erase-site'){
       requireThat(args.length===2,'Supply the site ID and hostname.')
       eraseSite(s,Number(args[0]),args[1])
@@ -94,7 +126,7 @@ async function main(){
     requireThat(['127.0.0.1','0.0.0.0'].includes(host),'Invalid bind address')
     requireThat(host!=='0.0.0.0'||env.WS_CONTAINER==='1'||origin.startsWith('https://'),'Use HTTPS with a public bind.')
     s.ranges=vendorRanges(cfg.vendors)
-    const server=httpService(s,{origin,sources:cfg.sources,proxy:env.WS_TRUST_PROXY==='1',geo:env.WS_COUNTRY==='1',ready:now=>reports.available()&&ready(s,cfg,now),readReport:(...args)=>reports.read(...args)})
+    const server=httpService(s,{origin,sources:cfg.sources,catalog:cfg.catalog,proxy:env.WS_TRUST_PROXY==='1',geo:env.WS_COUNTRY==='1',ready:now=>reports.available()&&ready(s,cfg,now),readReport:(...args)=>reports.read(...args)})
     const reports=reader(file,options,()=>{
       if(!closing){console.error('Report service stopped. Restart required.');process.exitCode=1;stop()}
     })

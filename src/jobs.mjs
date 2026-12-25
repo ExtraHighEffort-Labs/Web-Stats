@@ -1,4 +1,4 @@
-import {readFileSync,readdirSync,lstatSync} from 'node:fs'
+import {readFileSync,readdirSync,lstatSync,fstatSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {parentPort,workerData} from 'node:worker_threads'
 import {hostname,integer,requireThat,dayString,shift,DAY} from './core.mjs'
@@ -6,6 +6,7 @@ import {database,cleanup,transaction} from './store.mjs'
 import {importLog,vendorRanges} from './collect.mjs'
 import {probe,probePath,probeSettings,recordCheck,startChecks,sealDay} from './monitor.mjs'
 import {deliver,webhookConfig} from './notifications.mjs'
+import {linkedSources,readCatalog} from './nginx.mjs'
 
 export function config(filename){
   if(!filename)return {sources:[],vendors:[]}
@@ -75,6 +76,11 @@ const unchanged=new Map()
 export function ready(s,cfg,now){
   if(s.demo)return true
   const sites=s.db.prepare('SELECT id,host FROM sites').all()
+  for(const {id} of sites){
+    if(!s.meta('nginx:'+id))continue
+    const log=JSON.parse(s.meta('logs:'+id)||'null')
+    if(!log||log.state!=='ok'||now-log.at>90000||log.at>now+30000)return false
+  }
   for(const source of cfg.sources){
     const site=sites.find(a=>a.host===source.host)
     if(!site)return false
@@ -121,7 +127,22 @@ export async function checkSites(s,sources,now=Date.now(),probeFn=probe){
     if(setting.enabled)await runCheck(s,site,setting,now,probeFn)
   }))
 }
-export async function cycle(s,cfg,directory,now=Date.now(),probeFn=probe){
+export function inheritedLogs(env){
+  const names=env.LISTEN_FDNAMES?.split(':')??[]
+  requireThat(env.LISTEN_PID===String(process.pid)&&names.length>0&&names.length===Number(env.LISTEN_FDS)&&
+    new Set(names).size===names.length,'Expected named log descriptors from systemd')
+  return new Map(names.map((name,index)=>[name,3+index]))
+}
+export async function collectNginx(s,cfg,directory,now=Date.now(),files){
+  let catalog
+  try{catalog=readCatalog(cfg.catalog)}catch{catalog=null}
+  const sources=linkedSources(s,catalog,cfg.sources)
+  const available=sources.filter(x=>x.log)
+  for(const {id,log} of sources)if(!log)s.set('logs:'+id,JSON.stringify({at:now,state:'unavailable'}))
+  await cycle(s,{sources:available},directory,now,probe,files)
+  return {configured:sources.length,ready:sources.filter(r=>JSON.parse(s.meta('logs:'+r.id)||'null')?.state==='ok').length}
+}
+export async function cycle(s,cfg,directory,now=Date.now(),probeFn=probe,files){
   if(cfg.sources.some(row=>row.probe))await checkSites(s,cfg.sources,now,probeFn)
   const sites=s.sites()
   for(const entry of cfg.sources){
@@ -131,20 +152,23 @@ export async function cycle(s,cfg,directory,now=Date.now(),probeFn=probe){
     if(entry.log){
       let state='unavailable',rejected=0,pending=0,mismatches=0,safeDirectory=false
       try{
-        const root=lstatSync(directory)
-        requireThat(root.isDirectory()&&!root.isSymbolicLink(),'Use a real log directory')
-        safeDirectory=true
-        const names=readdirSync(directory).filter(n=>n===entry.log||
+        if(!files){
+          const root=lstatSync(directory)
+          requireThat(root.isDirectory()&&!root.isSymbolicLink(),'Use a real log directory')
+          safeDirectory=true
+        }
+        const names=(files?[...files.keys()]:readdirSync(directory)).filter(n=>n===entry.log||
           n.startsWith(entry.log+'.')&&/^\d+(\.gz)?$/.test(n.slice(entry.log.length+1)))
         requireThat(names.length>0&&names.length<200,'No log files or too many files')
         for(const name of names.reverse()){
           const file=join(directory,name)
-          const stat=lstatSync(file,{bigint:true})
+          const fd=files?.get(name)
+          const stat=files?fstatSync(fd,{bigint:true}):lstatSync(file,{bigint:true})
           requireThat(stat.isFile(),'Log must be a regular file')
-          const identity=[id,stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join(':')
+          const identity=[id,entry.format,stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join(':')
           const cached=unchanged.get(file)
           if(cached?.identity===identity){rejected+=cached.rejected;pending+=cached.pending;continue}
-          const result=await importLog(s,id,file,{now})
+          const result=await importLog(s,id,file,{now,fd,format:entry.format})
           unchanged.set(file,{identity,rejected:result.rejected,pending:result.pending})
           pending+=result.pending
           rejected+=result.rejected
@@ -194,6 +218,7 @@ if(parentPort){
       const now=Date.now()
       if(now-lastCleanup>3600000){cleanup(s,now);lastCleanup=now}
       await cycle(s,logs,resolve(directory),now)
+      if(cfg.catalog&&!cfg.external)await collectNginx(s,cfg,resolve(directory),now)
       s.set('lastCycle',Date.now())
     },10000)
   }

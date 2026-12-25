@@ -7,6 +7,7 @@ import {eventFact} from './collect.mjs'
 import {listSites,live,report,csv} from './reports.mjs'
 import {sealDay,setRules,scheduleMaintenance,connection,setProbe} from './monitor.mjs'
 import {importCost} from './costs.mjs'
+import {readCatalog,nginxStatus,connectNginx} from './nginx.mjs'
 
 const assets={
  '/':['index.html','text/html; charset=utf-8'],
@@ -111,7 +112,7 @@ export function rateLimits(now,capacity=10000){
   return {allow,sweep}
 }
 
-export function httpService(s,{origin,now=Date.now,proxy=false,geo=false,sources=[],readReport,ready=()=>true}={}){
+export function httpService(s,{origin,now=Date.now,proxy=false,geo=false,sources=[],catalog,readReport,ready=()=>true}={}){
   const base=new URL(origin)
   requireThat(base.origin===origin&&['http:','https:'].includes(base.protocol),'Configure an exact origin without a trailing slash.')
   requireThat(base.protocol==='https:'||['localhost','127.0.0.1','[::1]'].includes(base.hostname),'Use HTTPS outside loopback.')
@@ -210,7 +211,12 @@ export function httpService(s,{origin,now=Date.now,proxy=false,geo=false,sources
     }
     if(get){
       requireThat(auth.role!=='ingest','Write-only credential',403)
-      if(path==='/api/v1/sites')return ok({sites:listSites(s,auth.site),browserAddress:proxy||s.demo,role:auth.role,login:auth.login,zone:s.cal.zone,today:s.cal.day(current),synthetic:s.demo})
+      if(path==='/api/v1/sites')return ok({sites:listSites(s,auth.site),nginx:!!catalog&&owner&&!s.demo,browserAddress:proxy||s.demo,role:auth.role,login:auth.login,zone:s.cal.zone,today:s.cal.day(current),synthetic:s.demo})
+      if(path==='/api/v1/nginx'){
+        requireThat(owner&&!s.demo,'Owner only outside the demo',403)
+        allow('report',auth.digest,120,60000)
+        return ok(nginxStatus(s,readCatalog(catalog),sources))
+      }
       if(path==='/api/v1/connection'){
         requireThat(owner&&!s.demo,'Only available to the workspace owner outside the demo.',403)
         allow('report',auth.digest,120,60000)
@@ -250,6 +256,10 @@ export function httpService(s,{origin,now=Date.now,proxy=false,geo=false,sources
     if(s.demo)requireThat(!['/api/v1/events','/api/v1/deployments','/api/v1/coverage','/api/v1/costwire'].includes(path),'Demo is isolated',403)
     const data=await jsonInput(req,path==='/api/v1/costwire'?2097152:16384)
     authenticate(s,req,now())
+    if(path==='/api/v1/nginx'){
+      requireThat(owner&&!s.demo,'Owner only outside the demo',403)
+      return ok(connectNginx(s,readCatalog(catalog),sources,data,current))
+    }
     if(path==='/api/v1/sites'){
       requireThat(!s.demo,'Use a non-demo installation to add websites.')
       return ok(s.add(data,current))

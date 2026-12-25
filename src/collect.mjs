@@ -1,7 +1,7 @@
 import {BlockList,isIP} from 'node:net'
 import {createGunzip} from 'node:zlib'
 import {open} from 'node:fs/promises'
-import {constants} from 'node:fs'
+import {constants,createReadStream,fstatSync} from 'node:fs'
 import {createHash} from 'node:crypto'
 import {mac,requireThat,timestamp,DAY} from './core.mjs'
 import {transaction} from './store.mjs'
@@ -79,16 +79,36 @@ function nginxTime(raw){
   if(!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)return NaN
   return Date.parse(date+'T'+m[4]+m[5]+':'+m[6])
 }
-const combined=/^(\S+) \S+ \S+ \[([^\]]{1,50})\] "([A-Z]+) ([^ "]+) HTTP\/[\d.]+" (\d{3}) (?:\d+|-) "([^"]*)" "([^"]*)"(?: rt=(\d+(?:\.\d+)?|-))?(?: cc=([A-Z]{2}|-))?$/
-export function logFact(s,site,line,now=Date.now()){
-  const row=combined.exec(line)
-  if(!row)return null
-  const [,ip,ts,method,path,code,ref,ua,rt,country]=row
-  const at=nginxTime(ts)
-  if(!Number.isFinite(at)||!isIP(ip)||!path.startsWith('/')||+code<100||+code>599||at>now+30000)return null
+const combined=/^(\S+) \S+ \S+ \[([^\]]{1,50})\] "([A-Z]+) ([^"]+) HTTP\/[\d.]+" (\d{3}) (?:\d+|-) "([^"]*)" "([^"]*)"(?: rt=(\d+(?:\.\d+)?|-))?(?: cc=([A-Z]{2}|-))?$/
+const extended=/^([A-Z]+) (\/[^"]*) HTTP\/[\d.]+ (\d{3}) (?:\d+|-) ([\d.]+) \S+ (\S+) (\S+) "([^"]*)"$/
+const anonymousLog=/^(\S+) "[A-Z]+ (\/[^"]*) HTTP\/[\d.]+" (\d{3}) (?:\d+|-) rid=\S+ rt=([\d.]+)$/
+const statusLog=/^(\S+) (\d{3}) ([\d.]+)$/
+export function logFact(s,site,line,now=Date.now(),format='combined'){
+  let ip='',ts,method,path='/',code,ref,ua,rt,country
+  if(format==='combined'){
+    const row=combined.exec(line)
+    if(!row)return null
+    ;[,ip,ts,method,path,code,ref,ua,rt,country]=row
+  }else if(format==='extended'){
+    const row=extended.exec(line)
+    if(!row)return null
+    ;[,method,path,code,rt,ts,ip,ua]=row
+  }else if(format==='anonymous'){
+    const row=anonymousLog.exec(line)
+    if(!row)return null
+    ;[,ts,path,code,rt]=row
+  }else if(format==='status'){
+    const row=statusLog.exec(line)
+    if(!row)return null
+    ;[,ts,code,rt]=row
+  }else return null
+  const at=format==='combined'?nginxTime(ts):/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:Z|[+-]\d\d:\d\d)$/.test(ts)?Date.parse(ts):NaN
+  if(!Number.isFinite(at)||(method&&!isIP(ip))||!path.startsWith('/')||+code<100||+code>599||at>now+30000)return null
+  if(rt&&rt!=='-'&&!/^\d+(\.\d+)?$/.test(rt))return null
   if(at<now-s.retention*DAY)return 'expired'
   const campaign=site.campaigns.length&&path.includes('?')?new URLSearchParams(path.slice(path.indexOf('?')+1).split('#')[0]).get('utm_campaign'):null
   const f=dimensions(s,site,{ip,path,ref,ua,country,campaign},at)
+  if(format==='status')f.path='(unavailable)'
   const doc=method==='GET'&&[200,304].includes(+code)&&
     !/^\/(?:api|assets|static|_next)(?:\/|$)/i.test(path.split(/[?#]/)[0])&&!/\.(?!html?$)[a-z0-9]{1,12}$/i.test(path.split(/[?#]/)[0])
   return {...f,kind:doc?'document':'request',status:+code,value:rt&&rt!=='-'&&+rt<=3600?Math.round(+rt*1000):null}
@@ -116,15 +136,17 @@ export function eventFact(s,site,data,context,now=Date.now()){
 
 // Each file is mapped by the operator to exactly one site. Checkpoint only complete lines.
 // A digest of the committed prefix detects copy-truncate, replacement and gzip rotation.
-export async function importLog(s,id,path,{now=Date.now(),refresh=false}={}){
+export async function importLog(s,id,path,{now=Date.now(),refresh=false,format='combined',fd}={}){
   const site=s.site(id)
   requireThat(site.mode!=='browser','This site accepts browser data only')
   const file=mac(s.secret,String(path)),gzip=path.endsWith('.gz')
   const stats={inserted:0,duplicates:0,expired:0,rejected:0,pending:0}
   const {db}=s
-  const fh=await open(path,constants.O_RDONLY|(constants.O_NOFOLLOW||0))
+  // An isolated collector may inherit only operator-approved, read-only file descriptors.
+  const fh=fd===undefined?await open(path,constants.O_RDONLY|(constants.O_NOFOLLOW||0)|(constants.O_NONBLOCK||0)):null
+  const info=()=>fh?fh.stat():fstatSync(fd)
   try{
-    const start=await fh.stat()
+    const start=await info()
     requireThat(start.isFile(),'Expected a regular file')
     const checkpoint=db.prepare('SELECT * FROM inputs WHERE site=? AND file=?').get(id,file)
     let offset=0
@@ -149,7 +171,7 @@ export async function importLog(s,id,path,{now=Date.now(),refresh=false}={}){
     }
     function accept(buf){
       const line=buf.toString('utf8').replace(/\r$/,'')
-      const fact=buf.length<=16384?logFact(s,site,line,now):null
+      const fact=buf.length<=16384?logFact(s,site,line,now,format):null
       if(!fact){stats.rejected++;return}
       if(fact==='expired'){stats.expired++;return}
       if(fact.at!==lastStamp){occurrences.clear();lastStamp=fact.at}
@@ -165,7 +187,8 @@ export async function importLog(s,id,path,{now=Date.now(),refresh=false}={}){
     const useCheckpoint=!refresh&&checkpoint?.tail&&checkpoint.offset>0
     let prefix=useCheckpoint?checkpoint.offset:0,carry=Buffer.alloc(0)
     let matched=!prefix,read=0
-    const input=fh.createReadStream({start:0,end:start.size-1,autoClose:false})
+    const options={start:0,end:start.size-1,autoClose:false}
+    const input=fh?fh.createReadStream(options):createReadStream(null,{...options,fd})
     const stream=gzip?input.pipe(createGunzip()):input
     if(gzip)input.on('error',err=>stream.destroy(err))
     for await(const bytes of stream){
@@ -195,10 +218,10 @@ export async function importLog(s,id,path,{now=Date.now(),refresh=false}={}){
       carry=chunk.subarray(from)
       requireThat(carry.length<=65536,'Unbounded log line')
     }
-    if(!matched)return await importLog(s,id,path,{now,refresh:true})
-    requireThat((await fh.stat()).size>=start.size,'Log truncated during import')
+    if(!matched)return await importLog(s,id,path,{now,refresh:true,format,fd})
+    requireThat((await info()).size>=start.size,'Log truncated during import')
     stats.pending=carry.length
     if(offset)commit()
     return stats
-  }finally{await fh.close()}
+  }finally{await fh?.close()}
 }

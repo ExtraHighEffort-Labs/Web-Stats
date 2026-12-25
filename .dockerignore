@@ -17,6 +17,7 @@ src/*
 !src/reader.mjs
 !src/check.mjs
 !src/jobs.mjs
+!src/nginx.mjs
 !src/server.mjs
 !src/store.mjs
 !src/cli.mjs

@@ -1,6 +1,6 @@
 # Web-Stats
 
-**ExtraHighEffort Labs · EffortKit 05 · 0.1.0-rc.3 · Unreleased source**
+**ExtraHighEffort Labs · EffortKit 05 · 0.1.0-rc.4 · Unreleased source**
 
 See how a traffic change affected your websites. Follow a day from browser activity to the requests that reached your server, then check errors, conversions and deployment timing. Web-Stats runs on your own host. It does not require a hosted account.
 
@@ -19,6 +19,8 @@ Open [127.0.0.1:4317](http://127.0.0.1:4317) and enter the **one-time code** fro
 The default installation listens on host loopback and keeps its database in a Docker volume. **Before tracking public visitors**, serve Web-Stats behind [HTTPS](docs/OPERATIONS.md#https-and-source-boundaries), set `WS_ORIGIN` to the exact analytics origin and open Setup at that address. A loopback snippet points at each visitor's own device.
 
 ## Connect your first site
+
+Already run Nginx? [Enable site discovery](docs/OPERATIONS.md#discover-nginx-websites), then choose **Settings → Discover sites**. Select one or more sites with dedicated logs and connect them without adding JavaScript. New sites use counts only unless you choose daily estimates. The inventory also explains which sites need a separate log.
 
 1. **Connect** — Select **Add website** and enter the exact domain, including `www` if applicable. Browser script and Counts only are the defaults. Expand **Collection** before connecting if you need logs for bots and 5xx responses, or daily estimates for visits and funnels. These choices are fixed. Browser estimates require a [trusted proxy](docs/OPERATIONS.md#settings).
 2. **Track** — Click **Copy script** and paste it once inside the shared `<head>` after any required consent. Only allowed routes and events are named in reports. Customize them in **Settings → Configure** and recopy the snippet after changes. Log collection has [separate instructions](docs/OPERATIONS.md#read-only-collection).
@@ -67,7 +69,7 @@ Use the same data directory for setup and startup. Open [the dashboard](http://1
 The current development tree requires a source build. When a verified Linux x86-64 archive is available for this version, place it beside the extracted `web-stats` folder. From that folder, load the image and use the image override.
 
 ```sh
-docker load --input ../web-stats-0.1.0-rc.3-linux-amd64.tar.gz
+docker load --input ../web-stats-0.1.0-rc.4-linux-amd64.tar.gz
 docker compose -f compose.yaml -f compose.image.yaml run --rm --pull never setup
 ```
 

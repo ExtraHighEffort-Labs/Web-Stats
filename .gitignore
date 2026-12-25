@@ -1,5 +1,6 @@
 data/
 collector.json
+nginx-inventory/
 logs/
 *.sqlite*
 *.db*
