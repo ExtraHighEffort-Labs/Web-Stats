@@ -4,7 +4,7 @@ import {parentPort,workerData} from 'node:worker_threads'
 import {hostname,integer,requireThat,dayString,shift,DAY} from './core.mjs'
 import {database,cleanup,transaction} from './store.mjs'
 import {importLog,vendorRanges} from './collect.mjs'
-import {probe,recordCheck,startChecks,sealDay} from './monitor.mjs'
+import {probe,probePath,probeSettings,recordCheck,startChecks,sealDay} from './monitor.mjs'
 import {deliver,webhookConfig} from './notifications.mjs'
 
 export function config(filename){
@@ -22,7 +22,7 @@ export function config(filename){
     }
     if(row.dailyCounts!==undefined)requireThat(row.log&&typeof row.dailyCounts==='boolean','Daily count confirmation needs a log.')
     if(row.probe){
-      requireThat(typeof row.probe==='string'&&/^\/[a-zA-Z0-9/_-]{0,99}$/.test(row.probe)&&!row.probe.includes('//'),'Use a path on the configured website')
+      probePath(row.probe)
       integer(row.seconds??60,30,3600)
     }
     requireThat(row.log||row.probe,'Missing source')
@@ -73,8 +73,8 @@ function confirmCounts(s,id,directory,base,now,canConfirm){
 }
 const unchanged=new Map()
 export function ready(s,cfg,now){
-  if(s.demo||!cfg.sources.length)return true
-  const sites=s.sites()
+  if(s.demo)return true
+  const sites=s.db.prepare('SELECT id,host FROM sites').all()
   for(const source of cfg.sources){
     const site=sites.find(a=>a.host===source.host)
     if(!site)return false
@@ -82,31 +82,52 @@ export function ready(s,cfg,now){
       const log=JSON.parse(s.meta('logs:'+site.id)||'null')
       if(!log||log.state!=='ok'||now-log.at>90000||log.at>now+30000)return false
     }
-    if(source.probe){
-      const recent=s.db.prepare('SELECT max(at) t FROM checks WHERE site=?').get(site.id).t
-      if(!recent||now-recent>=2000*(source.seconds??60)||s.meta('probe:'+site.id)!=='ok')return false
-    }
+  }
+  for(const site of sites){
+    const settings=probeSettings(s,site,cfg.sources)
+    if(!settings.enabled)continue
+    const recent=s.db.prepare('SELECT max(at) t FROM checks WHERE site=?').get(site.id).t
+    if(!recent||recent>now||now-recent>=2000*settings.seconds||s.meta('probe:'+site.id)!=='ok')return false
   }
   return true
 }
+async function runCheck(s,site,settings,now,probeFn){
+  const {id,host}=site
+  const {interval}=startChecks(s,id,now,settings.seconds)
+  const at=Math.floor(now/interval)*interval
+  // Reserve even unsuccessful DNS attempts. Never retry an unreachable host every worker tick.
+  if(Number(s.meta('probeSlot:'+id))>=at)return
+  const last=s.db.prepare('SELECT max(at) t FROM checks WHERE site=?').get(id).t
+  if(last!=null&&last>=at)return
+  s.set('probeSlot:'+id,at)
+  let result
+  try{result=await probeFn(host,probePath(settings.path))}catch{}
+  // The owner can pause, resume or erase the site while a request is in flight.
+  const current=()=>{
+    if(!s.db.prepare('SELECT 1 FROM sites WHERE id=?').get(id))return false
+    return settings.source==='file'||probeSettings(s,site,[]).generation===settings.generation
+  }
+  transaction(s.db,()=>{
+    if(!current())return
+    if(result)recordCheck(s,id,{...result,at})
+    s.set('probe:'+id,result?'ok':'unavailable')
+  })
+}
+export async function checkSites(s,sources,now=Date.now(),probeFn=probe){
+  if(s.demo)return
+  const sites=s.db.prepare('SELECT id,host FROM sites').all()
+  await Promise.all(sites.map(async site=>{
+    const setting=probeSettings(s,site,sources)
+    if(setting.enabled)await runCheck(s,site,setting,now,probeFn)
+  }))
+}
 export async function cycle(s,cfg,directory,now=Date.now(),probeFn=probe){
+  if(cfg.sources.some(row=>row.probe))await checkSites(s,cfg.sources,now,probeFn)
   const sites=s.sites()
   for(const entry of cfg.sources){
     const site=sites.find(x=>x.host===entry.host)
     if(!site)continue
     const id=site.id
-    if(entry.probe){
-      const schedule=startChecks(s,id,now,entry.seconds??60)
-      const at=Math.floor(now/schedule.interval)*schedule.interval
-      const last=s.db.prepare('SELECT max(at) t FROM checks WHERE site=?').get(id).t
-      if(last==null||last<at){
-        try{
-          const result=await probeFn(entry.host,entry.probe)
-          recordCheck(s,id,{...result,at})
-          s.set('probe:'+id,'ok')
-        }catch{s.set('probe:'+id,'unavailable')}
-      }
-    }
     if(entry.log){
       let state='unavailable',rejected=0,pending=0,mismatches=0,safeDirectory=false
       try{
@@ -154,10 +175,16 @@ if(parentPort){
     run()
   }
   if(role==='monitor'){
-    // A slow probe or a busy log rotation must not delay other websites.
-    for(const {host,probe,seconds} of cfg.sources)if(probe){
-      loop(()=>cycle(s,{sources:[{host,probe,seconds}]},directory),5000)
-    }
+    // Never silently reactivate an older dashboard check after removing a file override.
+    transaction(s.db,()=>{
+      for(const site of s.db.prepare('SELECT id,host FROM sites').all()){
+        const settings=probeSettings(s,site,cfg.sources)
+        if(settings.source==='file'){
+          if(s.db.prepare("DELETE FROM meta WHERE k=?").run('uiProbe:'+site.id).changes)s.set('probe:'+site.id,'pending')
+        }else if(!settings.enabled&&s.meta('probe:'+site.id))s.set('probe:'+site.id,'paused')
+      }
+    })
+    loop(()=>checkSites(s,cfg.sources),5000)
     const destination=webhookConfig(cfg.webhook,process.env.WS_WEBHOOK_SECRET_FILE)
     if(destination)loop(()=>deliver(s,destination),5000)
   }else{

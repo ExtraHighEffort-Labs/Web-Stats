@@ -7,6 +7,7 @@ const esc = x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt
 const fmt = n=>n==null?'—':n.toLocaleString('en-US',{maximumFractionDigits:1})
 const percent = (n,d)=>d&&n!=null?fmt(100*n/d)+'%':'—'
 const paths={
+ copy:'M9 9h12v12H9zM15 6V3H3v12h3',
  overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
  live:'M2 12h5l3-9 4 18 3-9h5', traffic:'M3 18l6-7 4 3 8-10M14 4h7v7',
  pages:'M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h4',
@@ -89,7 +90,8 @@ function grouped(k){
  }
  return [...rows.values()].map(r=>({...r,change:r.visits-r.base,growth:r.base?r.visits/r.base:-1,goalChange:r.goals==null?null:r.goals-r.baseGoals}))
 }
-const pageAPI='/api/v1/'
+// A reverse proxy may mount the workspace in a directory on a private host.
+const pageAPI='api/v1/'
 let pending=0,active=false,sessionEpoch=0
 async function api(path,body){
  const started=sessionEpoch
@@ -113,7 +115,7 @@ function login(setup,demo){
  report.innerHTML=`<div class="login-wrap"><div class="entry"><div class="brand">${glyph} Web-Stats</div>
  <div><h1>${setup?'Create the owner account':'Welcome back'}</h1><p class="dim">${demo?'Synthetic demo workspace':'Private analytics · EffortKit 05'}</p></div>
  <form id="account" method="post">
- ${setup?'<label>One-time setup code<input name="code" required autocomplete="one-time-code"></label><small>Run the setup command on your host. Codes expire in 15 minutes.</small>':''}
+ ${setup?'<label>One-time setup code<input name="code" required autocomplete="one-time-code" spellcheck="false" autocapitalize="none" aria-describedby="code-help"></label><small id="code-help">Use the code from your terminal within 15 minutes. To get a new code, run <code>docker compose run --rm setup</code> or <code>npm run setup</code> on your host.</small>':''}
  <label>Account name<input required name="login" autocomplete="username" minlength="2" maxlength="32" pattern="[A-Za-z0-9_\\-]+"></label>
  <label>Password<input type="password" name="password" minlength="14" maxlength="256" required autocomplete="${setup?'new-password':'current-password'}"></label>
  ${setup?'<small>Use at least 14 characters. Save the password in your password manager.</small>':''}
@@ -123,7 +125,7 @@ function login(setup,demo){
   const button=$('button',e.target)
   button.disabled=true
   try{
-   await api(setup?'/api/setup':'/api/login',Object.fromEntries(new FormData(e.target)))
+   await api(setup?'api/setup':'api/login',Object.fromEntries(new FormData(e.target)))
    e.target.reset()
    await start()
   }catch(err){$('.form-error',e.target).textContent=err.message}
@@ -132,7 +134,7 @@ function login(setup,demo){
 }
 async function start(){
  try{
-  const status=await api('/api/status')
+  const status=await api('api/status')
   if(status.setup)return login(true,status.synthetic)
   try{account=await api(pageAPI+'sites')}catch(e){
    if(e.message==='Sign in first')return login(false,status.synthetic)
@@ -544,9 +546,10 @@ function monitor(){
  <div><span>Response p95</span><strong>${msText(p.p95)}</strong><small>${fmt(p.success)} successful checks</small></div>
  <div><span>Server errors</span><strong>${fmt(sum(raw,'errors'))}</strong><small>HTTP 5xx</small></div>
  <div><span>Browser exceptions</span><strong>${fmt(totals.errors)}</strong><small>Likely browsers</small></div></div>
- ${p.scheduled?`<div class="between wrap"><small>Daily p95</small><div class="key"><span><i></i>Healthy</span><span><i class="delay"></i>Slow</span><span><i class="down"></i>Down</span><span>– Partial</span></div></div><div class="probeDays">${bars}</div><div class="between probeDates">${stamp(S.from)}<span>${stamp(S.to)}</span></div>`:'<p>Probes are off. Configure the optional HTTPS check on the host.</p>'}
+ ${p.scheduled?`<div class="between wrap"><small>Daily p95</small><div class="key"><span><i></i>Healthy</span><span><i class="delay"></i>Slow</span><span><i class="down"></i>Down</span><span>– Partial</span></div></div><div class="probeDays">${bars}</div><div class="between probeDates">${stamp(S.from)}<span>${stamp(S.to)}</span></div>`:'<p>No scheduled checks for this period.</p>'}
  </section>
- <div class="between wrap sitewide"><small>${fmt(p.checks)} observed · ${fmt(p.scheduled)} scheduled · ${esc(account.zone)}${m.probes.length?' · Local probe':''}${!D.synthetic&&m.probes.some(x=>x.stale)?' · Missing recent checks':''}</small>${btn('method','Method '+icon('info',13),'plain')}</div>
+ <div class="between wrap sitewide"><small>${fmt(p.checks)} observed · ${fmt(p.scheduled)} scheduled · ${esc(account.zone)}${m.probes.length?' · Local probe':''}${m.probes.some(x=>x.paused)?' · Checks paused':''}${!D.synthetic&&m.probes.some(x=>!x.paused&&x.stale)?' · Missing recent checks':''}</small>${btn('method','Method '+icon('info',13),'plain')}</div>
+ ${owner&&!account.synthetic&&selected()?`<div class="between wrap uptime-action"><b>${esc(selected().host)}</b>${btn('uptime:'+S.site,icon('monitor')+'Uptime checks')}</div>`:''}
  ${maintenanceView(m)}
  <div class="mon-columns"><section class="deployment"><div class="mon-head"><h2>Deployment impact</h2>${controls}</div>${impact}
  <p class="meta">Equal windows around release time. Timing alone cannot establish cause.</p></section>
@@ -561,7 +564,7 @@ function maintenanceView(m){
   canPlan&&w.start>D.generatedAt?btn('cancelmaint:'+w.id,'Cancel','plain'):'')).join('')
  const notes=m.probes.map(p=>{
   const last=p.last, result=!last?'Awaiting a check':(last.code?'HTTP '+last.code:'Connection failure')+' · '+msText(last.ms)+' · '+stampTime(last.at)
-  return row(esc(sites[p.site]),result,String(p.interval/1000)+'s')
+  return row(esc(sites[p.site]),result,p.paused?'Paused':String(p.interval/1000)+'s')
  }).join('')
  return '<details class="probe-info"><summary>Probe schedule &amp; maintenance · '+fmt(m.summary.excluded)+' excluded checks</summary>'+
    notes+rows+(canPlan?btn('maintenance','Schedule maintenance'):'')+'</details>'
@@ -601,7 +604,7 @@ function costs(){
  <div class="between wrap"><p class="dim">${esc(c.quality)}</p>${add}</div>`
 }
 function body(){
- if(!siteList.length&&S.screen!=='settings')return blank('Connect your first website','Map a dedicated access log or add the optional first-party script. Only allowlisted routes and event names appear in reports.',owner?btn('add',icon('plus')+'Add website','primary'):'')
+ if(!siteList.length&&S.screen!=='settings')return blank('Connect your first website','Enter your domain, copy one script and visit your site. Web-Stats will show when the first pageview arrives.',owner?btn('add',icon('plus')+'Add website','primary'):'')
  const content={
   overview,live,bots:()=>trafficMix()+pairsTable('Classification evidence',D.bots)+pairsTable('HTTP errors by route',D.routes),
   goals:goalView,funnel:goalView,monitor,health,alerts,costs,settings,
@@ -611,7 +614,8 @@ function body(){
  }
  if(D&&['overview','pages','sources','audience'].includes(S.screen)&&!totals.views){
   const filtered=Object.keys(S.filters).length>0
-  return blank(filtered?'No matching views':'No qualifying views yet',filtered?'Clear filters to see all observed views.':'No confirmed visitor measurement is available for this window. Check the source and reporting dates.',filtered?btn('clear','Clear filters'):btn('go:settings','Check sources'))+(S.screen==='overview'?trafficMix():'')
+  const setup=owner&&selected()&&!account.synthetic?btn('instructions:'+S.site,'Check setup'):btn('go:settings','Check sources')
+  return blank(filtered?'No matching views':'No qualifying views yet',filtered?'Clear filters to see all observed views.':'Check your source and reporting dates. Your setup screen listens for incoming data.',filtered?btn('clear','Clear filters'):setup)+(S.screen==='overview'?trafficMix():'')
  }
  return content[S.screen]()
 }
@@ -886,7 +890,12 @@ function closeBox(){
  else finish()
 }
 modal.addEventListener('close',()=>{
- if(!modal.open)modal.replaceChildren()
+ if(!modal.open){
+  const refreshMonitor=connectionWatch?.changed&&active&&S.screen==='monitor'
+  stopWatching()
+  modal.replaceChildren()
+  if(refreshMonitor)refresh('uptime:'+S.site)
+ }
 })
 modal.addEventListener('cancel',e=>{
  if(!canMove())return
@@ -899,6 +908,7 @@ modal.addEventListener('click',e=>{
  if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)closeBox()
 })
 function openBox(title,inside,kind='form'){
+ stopWatching()
  dismissPicker(true)
  const wasOpen=modal.open
  const same=wasOpen&&$('#dialog-title',modal)?.textContent===title
@@ -914,13 +924,16 @@ function openBox(title,inside,kind='form'){
  let focus=active?.id?document.getElementById(active.id):null
  if(!focus&&active?.dataset.act)focus=all('button',modal).find(b=>b.dataset.act===active.dataset.act)
  ;(focus||$('[autofocus]',modal)||$('[aria-pressed=true],[aria-current=page]',modal)||$('input,select,.choice',modal)||$('button',modal)).focus({preventScroll:true})
- if(wasOpen)enter(same&&$('.tablewrap',modal)||$('.pad',modal),4,175)
+ if(wasOpen){
+  if(kind==='connection')play($('.pad',modal),[{transform:'translateY(4px)'},{transform:'none'}],175)
+  else enter(same&&$('.tablewrap',modal)||$('.pad',modal),4,175)
+ }
 }
 function options(values,pick){
  return values.map(v=>`<option ${String(pick)===String(v)?'selected':''}>${esc(v)}</option>`).join('')
 }
 const choice=(id,text,active=false)=>btn(id,`${text}${active?`<span class="end good">${icon('check')}</span>`:''}`,'choice',active?'aria-pressed="true"':'')
-const form=(key,content,action)=>`<form class="stack" data-form="${key}">${content}<div class="form-error" role="alert"></div><div class="form-actions">${btn('close','Cancel','plain')}<button type="submit" class="primary">${action}</button></div></form>`
+const form=(key,content,action)=>`<form class="stack" data-form="${key}" method="post">${content}<div class="form-error" role="alert"></div><div class="form-actions">${btn('close','Cancel','plain')}<button type="submit" class="primary">${action}</button></div></form>`
 const select=(label,k,values,pick)=>`<label>${label}<select name="${k}">${options(values,pick)}</select></label>`
 function findMenu(){
  const choices=[...Object.entries(screens).map(([k,v])=>['go:'+k,v,icon(k)]),...sites.flatMap((v,i)=>[['site:'+i,v,mark(i)]]),...(owner&&!account.synthetic?[['add','Add website',icon('plus')]]:[]),['theme','Switch theme',icon('moon')],['method','Metric guide',icon('info')]]
@@ -945,7 +958,7 @@ function editFilter(){
 }
 const input=(name,label,val='',extra='')=>`<label>${label}<input name="${name}" value="${esc(val)}" ${extra}></label>`
 function settings(){
- const rows=siteList.map(a=>row(esc(a.host),`#${a.id} · ${a.mode} · ${a.privacy} · ${a.latest?'Last event '+stampTime(a.latest):'Waiting for data'}${a.collector?' · Log import '+a.collector.state+(a.collector.rejected?' · '+a.collector.rejected+' rejected':''):''}${a.probe?' · Probe '+a.probe:''}${a.delivery?' · Webhook · '+(a.delivery.pending-a.delivery.failed)+' pending · '+a.delivery.failed+' failed':''}`,
+ const rows=siteList.map(a=>row(esc(a.host),`#${a.id} · ${a.mode} · ${a.privacy} · ${a.latest?'Last event '+stampTime(a.latest):'Waiting for data'}${a.collector?' · Log import '+a.collector.state+(a.collector.rejected?' · '+a.collector.rejected+' rejected':''):''}${a.probe?' · '+(a.probe==='ok'?'Check recorded':'Checks '+a.probe):''}${a.delivery?' · Webhook · '+(a.delivery.pending-a.delivery.failed)+' pending · '+a.delivery.failed+' failed':''}`,
   `<div class="row wrap">${btn('instructions:'+a.id,'Setup')}${owner&&!account.synthetic?btn('coverage:'+a.id,'Coverage','plain'):''}${owner?btn('config:'+a.id,'Configure','plain'):''}</div>`)).join('')
  return `<div class="settings-list stack">${box('Websites',owner&&!account.synthetic?btn('add',icon('plus')+'Add website','plain'):'',pad(rows||'<small>No sites configured</small>'))}
  ${box('Account','',pad(row(esc(account.login),owner?'Owner':'Single-site reader',btn('logout','Sign out'))+
@@ -956,12 +969,7 @@ function settings(){
 function configure(id){
  const s=siteList.find(x=>x.id===id)
  const initial=s||{routes:['/','/about','/pricing','/docs'],events:['signup','activate'],funnel:['signup','activate'],goal:'activate',referrers:[]}
- openBox(s?'Configure '+esc(s.host):'Add a website',form(s?'config':'add',
-  (s?`<input type="hidden" name="site" value="${s.id}">`:
-    input('host','Website domain','','required placeholder="shop.example" autocapitalize="none"')+
-    select('Collection','mode',['logs','browser','both'],'logs')+select('Visitor estimates','privacy',['counts','daily'],'counts')+
-    '<small>Counts stores no visitor ID. Daily estimates use the address and browser signature per site and day. Browser estimates require a trusted proxy. Modes are fixed at creation.</small>')+
-  input('routes','Allowed routes, separated by commas',initial.routes.join(', '))+
+ const fields=input('routes','Allowed routes, separated by commas',initial.routes.join(', '))+
   '<small>Use /items/:id for variable paths. Unlisted paths become (other). Do not include personal data.</small>'+
   input('referrers','Additional referral domains',initial.referrers.join(', '))+
   input('campaigns','Allowed utm_campaign labels',(initial.campaigns||[]).join(', '))+
@@ -969,19 +977,195 @@ function configure(id){
   input('events','Allowed events',initial.events.join(', '))+
   input('goal','Conversion event',initial.goal||'')+
   input('funnel','Ordered steps after entry',initial.funnel.join(', '))+
-  '<small>Use lowercase event names with underscores. Changes to the goal or funnel create a new version. You can still select older versions.</small>',s?'Save changes':'Add website'))
+  '<small>Use lowercase event names with underscores. Changes to the goal or funnel create a new version.</small>'
+ if(s)return openBox('Configure '+esc(s.host),form('config',`<input type="hidden" name="site" value="${s.id}">`+fields,'Save changes'))
+ openBox('Add a website',form('add',`
+  <label for="new-domain">Website domain</label>
+  <input name="host" id="new-domain" inputmode="url" required autofocus placeholder="shop.example" autocapitalize="none" spellcheck="false" autocomplete="off" aria-describedby="domain-help">
+  <small id="domain-help">Use the exact domain visitors see, including www if present.</small>
+  <details class="setup-options"><summary>Collection <span id="setup-mode"></span></summary>
+  <div class="stack"><div class="duo">
+    <label>Source<select name="mode"><option value="browser">Browser script</option><option value="both">Script + logs</option><option value="logs">Server logs</option></select></label>
+    <label>Privacy<select name="privacy"><option value="counts">Counts only</option><option value="daily">Daily estimates</option></select></label>
+  </div>
+  <small>Choose logs for bots and server errors. Counts store no visitor ID. Daily estimates group an address and browser signature per day for visits and funnels. Browser estimates need a trusted proxy.</small></div></details>
+  <small>Source and privacy are fixed once you connect.</small>
+  <details class="setup-options"><summary>Routes &amp; events</summary><div class="stack">${fields}</div></details>`,'Connect website'),'connect')
+ const f=$('[data-form=add]',modal)
+ const summarize=()=>{
+  $('#setup-mode',f).textContent=['mode','privacy'].map(key=>f.elements[key].selectedOptions[0].text).join(' · ')
+ }
+ f.elements.mode.onchange=f.elements.privacy.onchange=summarize
+ summarize()
 }
-function instructions(id){
+function trackerTag(a){
+ const src=new URL('tracker.js',location.href).href
+ return `<script defer referrerpolicy="no-referrer" src="${esc(src)}" data-site="${a.id}" data-routes="${a.routes.join(',')}" data-events="${a.events.join(',')}"${a.referrers.length?` data-referrers="${a.referrers.join(',')}"`:''}${a.campaigns.length?` data-campaigns="${a.campaigns.join(',')}"`:''} data-spa data-errors data-vitals><\/script>`
+}
+function instructions(id,monitorOnly=false){
  const a=siteList.find(x=>x.id===id)
  if(!a)return
- const tag=`<script defer referrerpolicy="no-referrer" src="${location.origin}/tracker.js" data-site="${id}" data-routes="${a.routes.join(',')}" data-events="${a.events.join(',')}"${a.referrers.length?` data-referrers="${a.referrers.join(',')}"`:''}${a.campaigns.length?` data-campaigns="${a.campaigns.join(',')}"`:''} data-spa data-errors data-vitals><\/script>`
+ const control=owner&&!account.synthetic
+ const script=a.mode!=='logs'&&!monitorOnly
+ const logs=a.mode!=='browser'&&!monitorOnly
  const config={sources:[{host:a.host,log:a.host+'.log'}]}
- openBox('Collect from '+esc(a.host),`<p class="dim">Use only sources that you control. ${a.latest?'Last input '+stampTime(a.latest):'No events received yet.'}</p>
- ${a.mode!=='browser'?`<div><h3>Access logs</h3><p>Mount a dedicated combined log read-only. Merge this entry into your collector configuration and restart the service.</p><pre>${esc(JSON.stringify(config,null,2))}</pre></div>`:''}
- ${a.mode!=='logs'?`<div><h3>First-party script</h3><p>Use an HTTPS analytics origin. Insert this before the closing head tag after any required consent.</p>
- <pre>${esc(tag)}</pre><p>Remove attributes for unwanted signals. Track an allowed event with</p><pre>window.webStats?.('${esc(a.events[0]||'signup')}')</pre></div>`:''}
- <small>Confirm closed days only after checking source coverage. See the operator guide for the import and seal commands.</small>
- ${btn('verify:'+id,'Check incoming data','primary')}`)
+ const step=(name,title,body)=>`<section class="setup-step"><h3>${icon(name)}${title}</h3>${body}</section>`
+ const local=location.protocol!=='https:'
+ const tracking=script?step('code','Install the script',`
+  <p>Paste this once inside the shared <code>&lt;head&gt;</code> after any required consent.</p>
+  ${local?'<p class="setup-warning">Local preview only. For public visitors, set WS_ORIGIN to your HTTPS analytics address and reopen Setup there.</p>':''}
+  <pre id="install-code" tabindex="0">${esc(trackerTag(a))}</pre>
+  <div class="row wrap">${btn('copy-script',icon('copy')+(local?'Copy local script':'Copy script'),'primary')}
+  <small id="copy-result" role="status"></small>
+  <a class="open-site" href="https://${esc(a.host)}/" target="_blank" rel="noopener noreferrer">Visit site ${icon('arrow',14)}</a></div>
+  <details class="setup-help"><summary>Routes &amp; events</summary>
+   <p>Listed routes appear by name. Other paths become (other). Edit allowed routes and events in Settings → Configure, then replace this snippet.</p>
+   ${a.events.length?`<p>Example event <code>window.webStats?.('${esc(a.events[0])}')</code></p>`:''}</details>`):''
+ const logSetup=logs?step('pages','Connect access logs',`<p>Mount a dedicated combined log read-only. Merge this source into your collector file and restart Web-Stats.</p><pre>${esc(JSON.stringify(config))}</pre>`):''
+ openBox((monitorOnly?'Uptime for ':'Collect from ')+esc(a.host),`
+  <div class="setup-flow" tabindex="-1" autofocus>
+   ${tracking}${logSetup}
+   ${control?step('monitor','Uptime checks','<div id="setup-monitor"><small>Reading settings…</small></div>')+
+   step('live','Connection status',`<div id="signals" role="status"></div>
+    <small id="signal-hint"></small><p class="form-error" id="connection-error" role="alert"></p>`):
+   `<small>${account.synthetic?'Demo data is synthetic. Live collection and uptime checks are off.':'Ask the owner to manage checks and verify incoming data.'}</small>`}
+  </div>
+  <div class="form-actions">${control?btn('verify:'+id,'Refresh status','plain'):''}
+   ${btn('connected:'+id,monitorOnly?'Back to monitor':'Open dashboard'+icon('arrow',14))}</div>`,'connection')
+ if(control)watchConnection(a,monitorOnly)
+}
+async function copyScript(){
+ const code=$('#install-code',modal),message=$('#copy-result',modal)
+ try{
+  await navigator.clipboard.writeText(code.textContent)
+  message.textContent='Copied'
+ }catch{
+  if(!code.isConnected)return
+  code.focus()
+  const range=document.createRange()
+  range.selectNodeContents(code)
+  const selection=window.getSelection()
+  selection.removeAllRanges()
+  selection.addRange(range)
+  message.textContent='Script selected. Use Copy on your device.'
+ }
+}
+function monitorControl(a,m){
+ const target=`https://${esc(a.host)}${esc(m.path)}`
+ if(m.source==='file')return `<p>Managed in the collector file · every ${m.seconds}s</p><code>${target}</code>`
+ const action=m.enabled?'Pause checks':m.locked?'Resume checks':'Enable checks'
+ return `<form data-form="monitor" method="post" class="stack">
+   <div class="between wrap"><div class="flex"><code>${target}</code><small>HTTPS HEAD every ${m.seconds}s</small></div>
+   <button type="submit" class="btn">${action}</button></div>
+   ${m.locked?'':`<details class="setup-help"><summary>Check settings</summary>
+    <div class="duo">${input('path','Path',m.path,'required maxlength="100" spellcheck="false" autocapitalize="none"')}
+    ${input('seconds','Interval in seconds',m.seconds,'type="number" min="30" max="3600" required')}</div>
+    <small>Path and interval are fixed after the first check is enabled.</small></details>`}
+   <small>${m.enabled?'Pausing leaves a gap in availability history.':'Optional. Only enable checks for a site you control.'}</small>
+   <p class="form-error" role="alert"></p></form>`
+}
+function showSignals(a,info,monitorOnly){
+ const {now,browserAt,logsAt,collector,monitor:m}=info
+ const signals=[],tips=[]
+ const add=(label,text,style='')=>signals.push(`<div class="between"><span>${label}</span><b class="${style}">${esc(text)}</b></div>`)
+ const recent=at=>at!=null&&at<=now&&now-at<300000
+ const arrival=at=>recent(at)?'Received · '+stampTime(at):at?'Last seen '+stampTime(at):'Waiting for data'
+ if(!monitorOnly&&a.mode!=='logs'){
+  add('Browser pageview',arrival(browserAt),recent(browserAt)?'good':'')
+  if(!recent(browserAt))tips.push('Visit the site after adding the script. Consent, privacy settings or blockers can prevent collection.')
+ }
+ if(!monitorOnly&&a.mode!=='browser'){
+  add('Server request',arrival(logsAt),recent(logsAt)?'good':'')
+  if(collector&&(collector.state!=='ok'||now-collector.at>90000))tips.push('Review the collector. The latest scan is '+(now-collector.at>90000?'stale':collector.state)+'.')
+  else if(!recent(logsAt))tips.push('Check the log mount and generate a new request.')
+ }
+ const last=m.last
+ const result=last?.code?'HTTP '+last.code+' · '+last.ms+' ms':'Connection failed'
+ add('Uptime',({off:m.locked?'Paused':'Off',pending:last?'Awaiting next check':'Waiting for first check',stale:'No recent check',unavailable:'Check unavailable',up:result,down:result})[m.state],
+  m.state==='up'?'good':['down','unavailable','stale'].includes(m.state)?'bad':'')
+ if(m.state==='unavailable')tips.push('Check public IPv4 DNS and outbound access from Web-Stats.')
+ if(m.state==='down')tips.push('Check that the HTTPS endpoint accepts HEAD and returns HTTP 200–399.')
+ const panel=$('#signals',modal),html=signals.join('')
+ if(panel.innerHTML!==html){
+  panel.innerHTML=html
+  play(panel,[{transform:'translateY(2px)'},{transform:'none'}],150)
+ }
+ $('#signal-hint',modal).textContent='Updates automatically. '+(tips.join(' ')||'Recent arrivals cover the last five minutes.')
+}
+let connectionWatch
+function stopWatching(){
+ connectionWatch?.stop()
+ connectionWatch=null
+}
+function watchConnection(a,monitorOnly){
+ const region=$('#setup-monitor',modal)
+ let timer,revision=0,controlKey='',saving=false
+ const live=()=>modal.open&&region.isConnected&&!modal.hasAttribute('data-closing')
+ const present=info=>{
+  const m=info.monitor
+  const key=JSON.stringify([m.enabled,m.path,m.seconds,m.source,m.locked])
+  if(key!==controlKey){
+   if(controlKey)connectionWatch.changed=true
+   controlKey=key
+   const focused=region.contains(document.activeElement)
+   region.innerHTML=monitorControl(a,m)
+   const form=$('form',region)
+   if(form){
+    if(focused)$('button',form).focus({preventScroll:true})
+    form.onsubmit=async event=>{
+     event.preventDefault()
+     event.stopPropagation()
+     if(saving)return
+     const button=$('button',form)
+     saving=true
+     button.setAttribute('aria-disabled','true')
+     const data={site:a.id,enabled:!m.enabled}
+     if(!m.locked){
+      data.path=form.elements.path.value.trim()
+      data.seconds=Number(form.elements.seconds.value)
+     }
+     await update(data)
+     saving=false
+     button.removeAttribute('aria-disabled')
+    }
+    if(!m.locked)form.oninput=()=>{
+     $('code',form).textContent='https://'+a.host+form.elements.path.value
+     $('.flex small',form).textContent='HTTPS HEAD every '+form.elements.seconds.value+'s'
+    }
+   }
+  }
+  showSignals(a,info,monitorOnly)
+  $('#connection-error',modal).textContent=''
+ }
+ async function update(data){
+  if(!live()||saving&&!data)return
+  clearTimeout(timer)
+  const seq=++revision
+  try{
+   if(!data&&document.hidden)return
+   const info=await api(pageAPI+(data?'monitor':'connection?site='+a.id),data)
+   if(live()&&seq===revision)present(info)
+  }catch(error){
+   if(!live()||seq!==revision)return
+   const output=data&&$('.form-error',region)
+   if(output)output.textContent=error.message
+   else{
+    $('#signals',modal).replaceChildren()
+    $('#signal-hint',modal).textContent=''
+    $('#connection-error',modal).textContent='Could not verify this connection. '+error.message
+   }
+  }finally{
+   if(live()&&seq===revision&&!document.hidden)timer=setTimeout(update,4000)
+  }
+ }
+ const visibility=()=>{clearTimeout(timer);if(!document.hidden)update()}
+ document.addEventListener('visibilitychange',visibility)
+ connectionWatch={update,monitorOnly,stop(){
+  revision++
+  clearTimeout(timer)
+  document.removeEventListener('visibilitychange',visibility)
+ }}
+ update()
 }
 async function access(){
  const d=await api(pageAPI+'access')
@@ -1019,6 +1203,9 @@ function pop(action){
    <p>Logs count server requests. A log-only site uses likely-browser document requests as a proxy for views. With both sources, only browser views enter the audience report. A browser signature is never proof of a human.</p>
    <p>Dates without coverage confirmation can show partial counts. A dash means unavailable. Changes require matching complete periods. P95 response times here measure successful checks. Collection outages never count as successful probes.</p>`);break
   case 'instructions':instructions(+v);break
+  case 'uptime':instructions(+v,true);break
+  case 'copy-script':copyScript();break
+  case 'verify':connectionWatch?.update();break
   case 'add':configure();break
   case 'config':configure(+v);break
   case 'editgoal':configure(S.site);break
@@ -1074,10 +1261,16 @@ async function submitForm(e){
    }
    case 'config':case 'add':{
     const adding=target.dataset.form==='add'
-    const r=await api(pageAPI+(adding?'sites':'configure'),{site:+get('site'),host:get('host'),mode:get('mode'),privacy:get('privacy'),routes:items('routes'),referrers:items('referrers'),campaigns:items('campaigns'),events:items('events'),goal:get('goal')||null,funnel:items('funnel')})
+    const host=get('host').replace(/^https:\/\//i,'').replace(/\/$/,'')
+    const r=await api(pageAPI+(adding?'sites':'configure'),{site:+get('site'),host,mode:get('mode'),privacy:get('privacy'),routes:items('routes'),referrers:items('referrers'),campaigns:items('campaigns'),events:items('events'),goal:get('goal')||null,funnel:items('funnel')})
     await reloadSites()
     S.site=r.id;S.filters={};S.definition='';S.deployment=''
-    if(adding){S.screen='overview';after=()=>instructions(r.id)}
+    if(adding){
+     S.screen='overview';S.from=S.to=ordinal(account.today)
+     if(modal.open&&target.isConnected&&!modal.hasAttribute('data-closing'))instructions(r.id)
+     await refresh('add')
+     return
+    }
     break
    }
    case 'maintenance':case 'cancelmaint':{
@@ -1300,7 +1493,7 @@ document.addEventListener('click',async e=>{
  const [k,v,extra]=action.split(':')
 if(k==='retry'){await start();return}
  if(k==='logout'){
-  try{await api('/api/logout',{});login(false,account?.synthetic);location.reload()}catch(e){notify(e.message)}
+  try{await api('api/logout',{});login(false,account?.synthetic);location.reload()}catch(e){notify(e.message)}
   return
  }
  if(!active)return
@@ -1338,9 +1531,15 @@ if(k==='retry'){await start();return}
    try{await api(pageAPI+'ack',{site:a.site,id:a.id,reopen:!!a.ack})}catch(e){notify(e.message);return}
    break
   }
-  case 'verify':{
-   try{await reloadSites();await refresh();instructions(+v)}catch(e){notify(e.message)}
-   return
+  case 'connected':{
+   const monitor=connectionWatch?.monitorOnly
+   stopWatching()
+   try{await reloadSites()}catch(e){notify(e.message);return}
+   S.site=+v;S.filters={};S.deployment='';S.definition=''
+   S.screen=monitor?'monitor':'overview'
+   if(!monitor)S.from=S.to=ordinal(account.today)
+   navigate=true
+   break
   }
   default:return
  }

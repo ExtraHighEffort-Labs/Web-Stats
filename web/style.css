@@ -710,6 +710,7 @@ dialog[open]{opacity:1}
  dialog[data-closing]{opacity:0;pointer-events:none}
  @starting-style{
   dialog[open]:not([data-closing]){opacity:0;transform:translateY(7px) scale(.98)}
+  dialog:is([data-kind=connect],[data-kind=connection])[open]:not([data-closing]){opacity:1}
   dialog[open]:not([data-closing])::backdrop{background-color:transparent}
  }
  #toast:not(:empty){animation:toast-in .16s var(--ease)}
@@ -926,4 +927,47 @@ dialog input[type=checkbox]{width:auto;min-height:0;accent-color:var(--hot)}
 .panel .ghost-label{color:#ececff}
 .live-list td,.live-list th{overflow-wrap:anywhere;white-space:normal}
 :focus-visible{scroll-margin:6px}
+/* Keep the installation steps in one compact, keyboard-navigable dialog. */
+dialog:is([data-kind=connect],[data-kind=connection]){width:min(468px,calc(100% - 22px));overflow-wrap:anywhere}
+dialog:is([data-kind=connect],[data-kind=connection]) .dialoghead{background:var(--paper)}
+dialog:is([data-kind=connect],[data-kind=connection]) h2{min-width:0}
+dialog:is([data-kind=connect],[data-kind=connection]) .dialoghead button{flex:none}
+#new-domain{font-size:15px;min-height:37px;margin-top:-5px;border-color:var(--dim)}
+#domain-help{margin-top:-5px}
+.setup-options{border-top:1px solid var(--line);padding-top:7px}
+.setup-options summary,.setup-help summary{cursor:pointer;min-height:25px;align-content:center;font-weight:540}
+.setup-options summary span{color:var(--hot);font-size:12px;margin-inline-start:5px;pointer-events:none}
+.setup-options[open]>.stack,.setup-help[open]>.duo{margin:8px 0 4px}
+.setup-options + small{margin-top:-8px}
+.setup-help{color:var(--dim);font-size:12px}
+.setup-help[open]{color:var(--ink)}
+.setup-help p{margin-block:4px}
+.setup-step{display:grid;gap:6px;grid-template-columns:minmax(0,1fr)}
+.setup-step+.setup-step{border-top:1px solid var(--line);margin-top:9px;padding-top:10px}
+.setup-step h3{display:flex;align-items:center;gap:7px;font-weight:630}
+.setup-step h3 svg{color:var(--hot)}
+.setup-step p{font-size:12.5px}
+.setup-step pre{margin:0;font-size:11.5px;line-height:1.5;max-height:8em;overflow:auto;padding:8px 10px;white-space:pre-wrap;overflow-wrap:anywhere}
+.setup-step .setup-warning{border-inline-start:2px solid var(--bad);padding-inline-start:7px;color:var(--bad);font-size:12px}
+#setup-monitor form.stack{gap:5px}
+#setup-monitor .flex small{display:block}
+#copy-result{color:var(--good)}
+.open-site{display:inline-flex;align-items:center;gap:4px;min-height:28px;font-size:12px;color:var(--hot);margin-inline-start:auto}
+.open-site svg{transform:rotate(-45deg)}
+#setup-monitor button[aria-disabled=true]{cursor:progress}
+.setup-flow:focus-visible,.setup-flow summary:focus-visible,.setup-options summary:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+#signals{font-size:12px;font-variant-numeric:tabular-nums}
+#signals .between{min-height:24px;gap:10px}
+#signals b{font-weight:560;text-align:end}
+#signals b:not(.good,.bad){color:var(--dim);font-weight:470}
+.uptime-action{border-block-end:1px solid var(--line);padding-block-end:10px;overflow-wrap:anywhere}
+@media(max-width:520px){
+ dialog:is([data-kind=connect],[data-kind=connection]) :is(input,select){font-size:16px}
+ dialog[data-kind=connect] .duo{grid-template-columns:minmax(0,1fr)}
+ #new-domain{font-size:16px}
+}
+@media(pointer:coarse){
+ #overlay:is([data-kind=connect],[data-kind=connection]) :is(input,select,summary,button){min-height:44px}
+ #overlay:is([data-kind=connect],[data-kind=connection]) .dialoghead button{width:44px}
+}
 @media(max-width:520px){.entry{width:min(355px,calc(100vw - 54px))}.entry input{font-size:16px}#report .heroNum{font-size:32px}.tablewrap table{min-width:280px}.settings-list .pair{align-items:flex-start}.metricband .bigvalue{font-size:30px}}

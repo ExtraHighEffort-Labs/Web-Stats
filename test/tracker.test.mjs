@@ -4,14 +4,14 @@ import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
 import {randomUUID} from 'node:crypto'
 const body=readFileSync(new URL('../web/tracker.js',import.meta.url),'utf8')
-function tracker(navigator={},prerendering=false){
+function tracker(navigator={},prerendering=false,src='https://stats.example/tracker.js'){
  const sent=[],handlers={},attrs={routes:'/,/users/:id,/about',events:'signup',site:'2'}
  const dispatch=(k,v)=>handlers[k]?.(v)
  const listen=(k,fn)=>{handlers[k]=fn}
  const location={pathname:'/users/user-secret',hostname:'news.example'}
  const page={window:{},location,navigator,URL,crypto:{randomUUID},addEventListener:listen,
   history:{pushState(){},replaceState(){}},document:{prerendering,addEventListener:listen,
-   currentScript:{dataset:attrs,src:'https://stats.example/tracker.js',hasAttribute:()=>true},
+   currentScript:{dataset:attrs,src,hasAttribute:()=>true},
    referrer:'https://google.com/users/private?click=notretained'},
   webVitals:Object.fromEntries(['LCP','INP','CLS'].map(name=>['on'+name,fn=>listen(name,fn)])),
   fetch:async(url,options)=>{sent.push({url:String(url),...options,body:JSON.parse(options.body)})}}
@@ -38,6 +38,11 @@ test('tracker drops dynamic paths, unknown events, sensitive details, and duplic
  assert.equal(sent[2].body.path,'(other)')
  assert.equal(new Set(sent.map(r=>r.body.id)).size,sent.length)
  assert(!/secret|private|notretained/.test(JSON.stringify(sent)))
+})
+test('a tracker behind a reverse proxy keeps submissions under its own prefix',()=>{
+ const {sent}=tracker({},false,'https://stats.example/tools/analytics/tracker.js?v=1')
+ assert.equal(sent[0].url,'https://stats.example/tools/analytics/collect/2')
+ assert.equal(sent[0].credentials,'omit')
 })
 test('DNT and GPC opt out before any event, prerender waits for activation',()=>{
  assert.equal(tracker({globalPrivacyControl:true}).sent.length,0)

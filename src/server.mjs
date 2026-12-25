@@ -5,7 +5,7 @@ import {hash,mac,token,passwordKey,same,requireThat,Problem,integer,dayString,ti
 import {transaction} from './store.mjs'
 import {eventFact} from './collect.mjs'
 import {listSites,live,report,csv} from './reports.mjs'
-import {sealDay,setRules,scheduleMaintenance} from './monitor.mjs'
+import {sealDay,setRules,scheduleMaintenance,connection,setProbe} from './monitor.mjs'
 import {importCost} from './costs.mjs'
 
 const assets={
@@ -111,7 +111,7 @@ export function rateLimits(now,capacity=10000){
   return {allow,sweep}
 }
 
-export function httpService(s,{origin,now=Date.now,proxy=false,geo=false,readReport,ready=()=>true}={}){
+export function httpService(s,{origin,now=Date.now,proxy=false,geo=false,sources=[],readReport,ready=()=>true}={}){
   const base=new URL(origin)
   requireThat(base.origin===origin&&['http:','https:'].includes(base.protocol),'Configure an exact origin without a trailing slash.')
   requireThat(base.protocol==='https:'||['localhost','127.0.0.1','[::1]'].includes(base.hostname),'Use HTTPS outside loopback.')
@@ -211,6 +211,11 @@ export function httpService(s,{origin,now=Date.now,proxy=false,geo=false,readRep
     if(get){
       requireThat(auth.role!=='ingest','Write-only credential',403)
       if(path==='/api/v1/sites')return ok({sites:listSites(s,auth.site),browserAddress:proxy||s.demo,role:auth.role,login:auth.login,zone:s.cal.zone,today:s.cal.day(current),synthetic:s.demo})
+      if(path==='/api/v1/connection'){
+        requireThat(owner&&!s.demo,'Only available to the workspace owner outside the demo.',403)
+        allow('report',auth.digest,120,60000)
+        return ok(connection(s,s.site(integer(Number(query.site),1,10000000)),sources,current))
+      }
       if(path==='/api/v1/alerts'){
         const site=query.site&&query.site!=='all'?integer(Number(query.site),1,10000000):auth.site
         requireThat(!auth.site||auth.site===site,'Website not found',404)
@@ -265,6 +270,9 @@ export function httpService(s,{origin,now=Date.now,proxy=false,geo=false,readRep
     requireThat(owner||auth.site===id,'Wrong site',403)
     const site=s.site(id)
     switch(path){
+      case '/api/v1/monitor':
+        setProbe(s,id,sources,data,current)
+        return ok(connection(s,site,sources,now()))
       case '/api/v1/configure':return ok(s.configure(id,data,current))
       case '/api/v1/events':return ok({accepted:s.write(eventFact(s,site,data,{server:true},current))})
       case '/api/v1/coverage':

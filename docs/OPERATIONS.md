@@ -4,6 +4,8 @@ Use one service instance and one local filesystem per database. Keep the data di
 
 ## Settings
 
+For a fresh Docker installation use `docker compose run --rm --build setup`. This starts the service and waits for its health check. A short-lived container shares the data volume, has no network and prints the dashboard address and first owner code to the terminal with Docker log storage disabled. Avoid recording terminal output. To replace an expired code before creating an account, run `docker compose run --rm setup`. Older codes expire immediately on replacement. An existing owner is unaffected.
+
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `WS_DATA` | `data` | Persistent private directory. The container uses `/data`. |
@@ -11,6 +13,7 @@ Use one service instance and one local filesystem per database. Keep the data di
 | `WS_RETENTION` | 90 | Retain observations and checks for 7–730 days. The normal collector runs a retention pass at startup and hourly. |
 | `WS_PORT` | 4317 | Node listener. Keep the Compose service port unchanged unless you adjust the mapping too. |
 | `WS_BIND` | 127.0.0.1 | Use the default on a local host. The container listens on its network interface and publishes to host loopback. |
+| `WS_SOCKET_ACTIVATION` | 0 | On Linux, set 1 to use one socket passed by systemd on file descriptor 3. Startup fails if the manager did not supply it. Leave disabled for TCP and Docker. |
 | `WS_ORIGIN` | http://127.0.0.1:4317 | Exact dashboard origin without path or trailing slash. HTTPS is required beyond loopback. |
 | `WS_CONFIG` | unset | Absolute path to the operator's JSON source file. Read at startup. |
 | `WS_LOG_DIR` | `logs` | Directory of dedicated logs. The container uses `/logs`. |
@@ -20,6 +23,12 @@ Use one service instance and one local filesystem per database. Keep the data di
 | `WS_DEMO` | 0 | 1 selects the isolated synthetic store for all commands. |
 
 ### HTTPS and source boundaries
+
+The dashboard also supports a directory such as `/analytics/` on a trusted private origin. Redirect the bare directory to its trailing-slash form. Strip that prefix before forwarding to Web-Stats and rewrite the session cookie path to the directory. Keep `WS_ORIGIN` as the scheme and host only. Use that same prefix on API calls. The generated snippet and tracker resolve against the dashboard and script directories respectively. Applications sharing an origin must trust each other. Use a dedicated origin when that is not appropriate.
+
+For example, set `WS_ORIGIN=https://stats.example.com` in the Compose project's local `.env` file. Apply the environment with `docker compose up -d --build` using any existing overrides. Open the dashboard over HTTPS before copying the script. Under the default loopback origin the button says **Copy local script**. That version only works on the device running Web-Stats.
+
+Register the exact hostname that serves the final page, including any `www` prefix. Serve `/tracker.js` and `/collect/<site-id>` at the configured analytics origin. If the tracked site uses a Content Security Policy, allow that origin for scripts and connections. A visit can be missing because of consent, DNT, GPC, blockers or a domain mismatch. Keep those choices intact while diagnosing collection.
 
 Terminate TLS at your reverse proxy. Forward the configured Host exactly, including any nonstandard port. Remove client-supplied forwarding and country headers. Derive the client address and any country code locally. Keep the dashboard private to your operators. For a public browser collector, expose only the tracker and collection paths, disable request body logging, omit identifying fields in access logs and enforce a request limit at the proxy. The public collection route accepts untrusted observations. It does not authenticate a person.
 
@@ -66,6 +75,12 @@ For opt-in automated reconciliation, add `"dailyCounts": true` alongside the sit
 Produce the total independently from the dedicated source, including every status and traffic class. Only include verified closed days in the workspace zone. Keep the file to at most 90 distinct retained days and 16 KiB. The collector needs an active base log and no rejected or unfinished lines. A matching total can confirm that source. This cannot detect offsetting missing and duplicate requests. All contradicted confirmations are withdrawn in the same pass, even if the independent count file is the only readable input. An unavailable log cannot produce new confirmations. A late row reopens its day. Resolve all mismatches before automatic confirmation resumes. Browser coverage still requires explicit evidence. Never derive it from log activity.
 
 ### Optional checks
+
+No collector file is needed for dashboard checks. Sign in as the owner and choose a single website. Open **Settings → Setup** or **Monitor → Monitor production → Uptime checks**. Use **Check settings** to select the path and interval before the first activation. Click **Enable checks** to authorize outbound requests from this host. The service picks up changes without a restart. Only enable monitoring on sites you control.
+
+Pausing stops new requests. A check already in flight may finish, but its result is discarded. Missed slots leave gaps, and the original path and schedule are retained on resume. Configuring a probe in the operator file takes precedence and retires that site's dashboard setting. Removing the file entry leaves the dashboard check off. After restoring a backup, review and enable dashboard checks again. Keep external configuration disconnected during recovery.
+
+The setup window checks the local database every four seconds while visible. A recent arrival means an observation in the last five minutes. A successful request and a recorded HTTP failure both prove the check ran. Only 2xx and 3xx are successes. An unresolvable or nonpublic target has no measurement. A pause, an old sample or an unavailable check never confirms current availability.
 
 A probe is a path on the registered host. For example, `{"host":"shop.example","probe":"/health","seconds":60}` performs an HTTPS HEAD request on port 443, with no redirects, using a public IPv4 address. Supported intervals are 30–3,600 seconds. A schedule is fixed once started. A different interval requires a separate history. Probe failures and missing checks are different. The same-host probe cannot observe loss of its own machine. Network policy must restrict outbound access independently.
 

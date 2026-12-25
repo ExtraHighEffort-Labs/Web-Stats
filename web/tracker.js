@@ -1,7 +1,7 @@
 'use strict'
 const script=document.currentScript
 if(!script||!script.dataset.site||window.webStats||navigator.globalPrivacyControl||navigator.doNotTrack==='1')return
-const target=new URL('/collect/'+encodeURIComponent(script.dataset.site),script.src)
+const target=new URL('collect/'+encodeURIComponent(script.dataset.site),script.src)
 const routes=(script.dataset.routes||'/').split(',')
 const events=(script.dataset.events||'').split(',').filter(Boolean)
 const campaigns=(script.dataset.campaigns||'').split(',').filter(Boolean)

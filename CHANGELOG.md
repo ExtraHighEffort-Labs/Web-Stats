@@ -1,5 +1,14 @@
 # Changes
 
+## 0.1.0-rc.3 · Unreleased
+
+- Support installation under a reverse proxy directory and optional systemd socket activation. Dashboard resources, exports and tracker submissions stay under their configured path.
+- Start the service and get an owner code with `docker compose run --rm --build setup`. Running it again preserves an existing account.
+- Enter a domain to start with the browser script and counts-only privacy. Expand Collection before connecting to include access logs or estimate visits.
+- Copy the tracking script and watch pageviews, logged requests and uptime results arrive independently. A local script carries a warning about its loopback address.
+- Owners can enable, pause and resume HTTPS checks in Setup or Monitor production. File-managed checks stay under operator control. Restores preserve historical results and clear dashboard permissions for outbound checks.
+- No schema change from RC2. Use a fresh build for these features. The RC2 signature and verification record apply only to the original RC2 files.
+
 ## 0.1.0-rc.2 · 2026-12-25
 
 This candidate replaces the unsigned RC1 evaluation build. Use RC2 for new installations and recovery. Run the upgrade command before opening an older database. Schema 5 records the source of new browser identities. Earlier browser counts remain intact, but identifiers without evidence of a trusted address source are excluded from estimates, conversions and funnels.

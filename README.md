@@ -1,10 +1,31 @@
 # Web-Stats
 
-**ExtraHighEffort Labs · EffortKit 05 · Local release candidate 0.1.0-rc.2**
+**ExtraHighEffort Labs · EffortKit 05 · 0.1.0-rc.3 · Unreleased source**
 
 See how a traffic change affected your websites. Follow a day from browser activity to the requests that reached your server, then check errors, conversions and deployment timing. Web-Stats runs on your own host. It does not require a hosted account.
 
 ![Overview of a synthetic website](docs/images/overview.png)
+
+## Install with Docker
+
+From the source directory, run this command in a private terminal with Docker Compose installed. For a downloaded release, [verify the files](#verify-a-release) first. For an existing installation, follow [backup and upgrade](docs/OPERATIONS.md#backup-upgrade-and-recovery) first.
+
+```sh
+docker compose run --rm --build setup
+```
+
+Open [127.0.0.1:4317](http://127.0.0.1:4317) and enter the **one-time code** from the terminal to create your owner account. The code expires in 15 minutes. Run `docker compose run --rm setup` for a replacement. Once an owner exists, the command just points you to sign in. The service stays up in the background. Run `docker compose stop` to stop it and `docker compose start` to resume.
+
+The default installation listens on host loopback and keeps its database in a Docker volume. **Before tracking public visitors**, serve Web-Stats behind [HTTPS](docs/OPERATIONS.md#https-and-source-boundaries), set `WS_ORIGIN` to the exact analytics origin and open Setup at that address. A loopback snippet points at each visitor's own device.
+
+## Connect your first site
+
+1. **Connect** — Select **Add website** and enter the exact domain, including `www` if applicable. Browser script and Counts only are the defaults. Expand **Collection** before connecting if you need logs for bots and 5xx responses, or daily estimates for visits and funnels. These choices are fixed. Browser estimates require a [trusted proxy](docs/OPERATIONS.md#settings).
+2. **Track** — Click **Copy script** and paste it once inside the shared `<head>` after any required consent. Only allowed routes and events are named in reports. Customize them in **Settings → Configure** and recopy the snippet after changes. Log collection has [separate instructions](docs/OPERATIONS.md#read-only-collection).
+3. **Monitor** — For a site you control, click **Enable checks**. The default is an HTTPS HEAD request to `/` once a minute. Set a different path or interval under **Check settings** before enabling. Open **Monitor → Monitor production → Uptime checks** to pause or resume.
+4. **Verify** — Visit the site and watch **Connection status** update automatically. A browser pageview, an access log entry and a successful uptime check are separate signals. Reopen **Settings → Setup** at any time. Review the first observations under **Today**.
+
+No API keys are required. [How measurement works](docs/MEASUREMENTS.md) explains estimates and gaps. **Settings → Coverage** lets an owner confirm closed days after independent review. Comparisons wait for coverage on both sides.
 
 ## Verify a release
 
@@ -16,7 +37,7 @@ openssl dgst -sha256 -verify RELEASE-KEY.pem -signature SHA256SUMS.sig SHA256SUM
 sha256sum --check SHA256SUMS
 ```
 
-RC2 uses a dedicated P-256 key. The detached signature is DER-encoded ECDSA with SHA-256. Use the [release public key](RELEASE-KEY.pem) only after verifying its fingerprint.
+The detached signature is DER-encoded ECDSA with SHA-256. Use the [release public key](RELEASE-KEY.pem) only after verifying its fingerprint. The RC2 signature covers the RC2 release files only.
 
 ## Try it locally
 
@@ -31,43 +52,26 @@ Open [the dashboard](http://127.0.0.1:4317). On first launch in a terminal, use 
 
 The demo uses fixed observations relative to first launch. Five-minute activity empties naturally. Stop the demo with Ctrl+C before starting another service on the same port.
 
-## Start your own workspace
+## Start a workspace with Node
 
 ```sh
+npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 npm run setup
 npm start
 ```
 
-Use the same data directory for both commands. The one-time code expires in 15 minutes. The empty workspace starts with no websites. The default listener is local only.
+Use the same data directory for setup and startup. Open [the dashboard](http://127.0.0.1:4317) and enter the one-time code within 15 minutes. Then [connect a website](#connect-your-first-site).
 
-1. Create the owner account, then choose **Add website**. Enter a hostname and select logs, browser or both.
-2. Start with **counts** to collect views without visitor identifiers. Choose **daily** only if your site should estimate visits, visitor-days and funnels. Browser estimates require a trusted reverse proxy configured as described in [operations](docs/OPERATIONS.md). Review [how measurement works](docs/MEASUREMENTS.md).
-3. Choose the routes and events that may be stored. **Settings → Setup** shows instructions for the chosen site. Connect a dedicated combined access log, or install the optional script behind your own HTTPS endpoint. Both sources can run together.
-4. Open **Today** and check the first observations. Check the source, then use **Settings → Coverage** to confirm each closed day or reopen one with missing data. Comparisons intentionally stay unavailable until both periods have coverage.
-5. Use **Monitor → Monitor production** to inspect availability, response latency, incident history and releases. Probes are off until you configure them.
+### Use a matching prebuilt Linux image
 
-## Docker Compose
-
-Run from the package directory with Docker and the Compose plugin.
+The current development tree requires a source build. When a verified Linux x86-64 archive is available for this version, place it beside the extracted `web-stats` folder. From that folder, load the image and use the image override.
 
 ```sh
-docker compose up --build -d
-docker compose exec web-stats node src/cli.mjs setup
+docker load --input ../web-stats-0.1.0-rc.3-linux-amd64.tar.gz
+docker compose -f compose.yaml -f compose.image.yaml run --rm --pull never setup
 ```
 
-Visit [127.0.0.1:4317](http://127.0.0.1:4317). Compose publishes only to loopback and stores SQLite in a named volume. See [operations](docs/OPERATIONS.md) for HTTPS, log mounts, checks, backups, upgrades and recovery. For upgrades from the alpha, back up and follow the [schema 5 upgrade steps](docs/OPERATIONS.md#backup-upgrade-and-recovery) before starting the new image.
-
-### Use the prebuilt Linux image
-
-For Linux x86-64, verify the release checksums and extract the source ZIP. Place the matching image archive beside the extracted `web-stats` folder. From that folder, load the image and use the local-only image override.
-
-```sh
-docker load --input ../web-stats-0.1.0-rc.2-linux-amd64.tar.gz
-docker compose -f compose.yaml -f compose.image.yaml up -d --no-build --pull never
-docker compose -f compose.yaml -f compose.image.yaml exec web-stats node src/cli.mjs setup
-```
-
-Keep the same Compose files for subsequent commands. Add `-f compose.sources.yaml` to enable a configured source mount. See [operations](docs/OPERATIONS.md) before attaching logs or enabling probes.
+Keep the same Compose files for subsequent commands. Add `-f compose.sources.yaml` for [read-only log collection](docs/OPERATIONS.md#read-only-collection). Dashboard uptime checks work without this file.
 
 ## What you can investigate
 

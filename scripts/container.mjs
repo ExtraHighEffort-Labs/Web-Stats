@@ -3,6 +3,7 @@ import {execFileSync} from 'node:child_process'
 import {randomBytes} from 'node:crypto'
 import {tmpdir} from 'node:os'
 import {join,resolve} from 'node:path'
+import {setTimeout as wait} from 'node:timers/promises'
 import {mkdirSync,mkdtempSync,writeFileSync,chmodSync,rmSync,existsSync} from 'node:fs'
 import assert from 'node:assert/strict'
 
@@ -61,7 +62,8 @@ try{
  writeFileSync(join(root,'source.json'),JSON.stringify({sources:[{host:'fixture.example',log:'site.log',dailyCounts:true}]}))
  for(const name of ['logs','logs/site.log','logs/site.log.coverage.json','source.json'])chmodSync(join(root,name),name==='logs'?0o755:0o644)
  writeFileSync(join(root,'isolated.yml'),[
- 'services:','  web-stats:','    image: '+image,'    ports: !reset []','    environment:','      WS_CONFIG: /config/source.json',
+ 'services:','  setup:','    image: '+image,'  web-stats:','    image: '+image,'    ports: !reset []',
+ '    extra_hosts: ["fixture.example=192.0.2.1"]','    environment:','      WS_CONFIG: /config/source.json',
  '    volumes:','      - '+root+'/logs:/logs:ro','      - '+root+'/source.json:/config/source.json:ro',
  '      - '+root+'/restore:/restore:ro','networks:','  default:','    internal: true',''].join('\n'))
  mkdirSync(join(root,'restore'))
@@ -82,7 +84,10 @@ try{
  assert.throws(()=>run(project,['node','src/cli.mjs','setup']),/upgrade/)
  const upgraded=run(project,['node','src/cli.mjs','upgrade'])
  assert(upgraded.includes('version: 3')&&upgraded.includes('version: 5'))
- up(project)
+ const welcome=compose(project,['run','--rm','--pull','never','-T','setup'])
+ assert(welcome.includes('https://stats.example'))
+ const code=welcome.match(/: ([\w-]{43})/)[1]
+ assert(!compose(project,['logs','web-stats']).includes(code))
  const meta=JSON.parse(docker(['inspect',compose(project,['ps','-q','web-stats']).trim()]))[0]
  assert(meta.HostConfig.ReadonlyRootfs&&meta.HostConfig.CapDrop.includes('ALL'))
  assert.equal(meta.Mounts.find(m=>m.Destination==='/logs').RW,false)
@@ -90,8 +95,9 @@ try{
  assert.equal(Object.keys(meta.HostConfig.PortBindings||{}).length,0)
  assert.equal(exec(project,['id','-u']).trim(),'1000')
  assert.equal(exec(project,['sh','-c','if command -v npm || command -v yarn; then exit 1; fi; node -v']).trim(),'v24.24.0')
- const code=cli(project,'setup').match(/: ([\w-]{43})/)[1]
  const old=login(project,code)
+ const repeat=compose(project,['run','--rm','--pull','never','-T','setup'])
+ assert(repeat.includes('Already configured')&&!repeat.includes('owner code'))
  const report='/api/v1/export?site=1&from='+date+'&to='+date
  assert.equal(request(project,'/readyz').status,200)
  const before=read(project,report,old)
@@ -100,6 +106,24 @@ try{
  assert.equal(before.measures.server.value,123)
  assert(!JSON.stringify(before).includes('canary'))
  assert.equal(before.measurement.definitions[0].version,1)
+ // The documentation-only address is rejected before connecting. No probe can reach a live service.
+ const status='/api/v1/connection?site=1'
+ const connection=()=>read(project,status,old)
+ assert.equal(connection().browserAt,null)
+ assert(connection().logsAt)
+ const toggle=enabled=>{
+   const res=request(project,'/api/v1/monitor',{site:1,enabled},old)
+   assert.equal(res.status,200)
+   return JSON.parse(res.value).monitor
+ }
+ assert.equal(toggle(true).enabled,true)
+ for(let i=0;i<20&&connection().monitor.state==='pending';i++)await wait(500)
+ assert.equal(connection().monitor.state,'unavailable')
+ assert.equal(connection().monitor.last,null)
+ assert.equal(request(project,'/readyz').status,503)
+ assert.equal(toggle(false).state,'off')
+ assert.equal(request(project,'/readyz').status,200)
+ assert.equal(toggle(true).enabled,true)
  cli(project,'backup','/data/backup.sqlite')
  const copy=join(root,'restore','copy.sqlite')
  compose(project,['cp','web-stats:/data/backup.sqlite',copy])
@@ -111,12 +135,14 @@ try{
  assert.equal(request(fresh,report,null,old).status,401)
  assert.equal(request(fresh,'/api/login',user).status,401)
  const freshCode=cli(fresh,'setup').match(/: ([\w-]{43})/)[1]
- const restored=read(fresh,report,login(fresh,freshCode,{login:'restored_owner',password:randomBytes(32).toString('hex')}))
+ const restoredCookie=login(fresh,freshCode,{login:'restored_owner',password:randomBytes(32).toString('hex')})
+ assert.equal(read(fresh,status,restoredCookie).monitor.enabled,false)
+ const restored=read(fresh,report,restoredCookie)
  for(const k of ['stats','traffic','timeline','measurement','groups'])assert.deepEqual(restored[k],before[k])
  compose(fresh,['stop'])
  up(project)
  assert.deepEqual(read(project,report,login(project)).stats,before.stats)
- console.log('PASS non-root, restricted mounts, v3 upgrade, proxy cookie, import, export, online snapshot, new-volume recovery, old-session rejection and original-volume restart')
+ console.log('PASS one-command setup, existing owner, runtime monitoring, restore with checks off, non-root, restricted mounts, v3 upgrade, proxy cookie, import, export, online snapshot, new-volume recovery, old-session rejection and original-volume restart')
 }finally{
  try{
   for(const id of projects.reverse())compose(id,['down','--volumes'])

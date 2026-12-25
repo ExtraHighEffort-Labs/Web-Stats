@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 import {database} from '../src/store.mjs'
 import {httpService,issueSetup} from '../src/server.mjs'
 import {seed} from '../src/demo.mjs'
-import {startChecks} from '../src/monitor.mjs'
+import {checkSites} from '../src/jobs.mjs'
 import {reader} from '../src/reader.mjs'
 
 if(process.platform==='win32'&&process.env.WS_ISOLATED_DESKTOP!=='1')throw Error('Use an isolated Windows desktop.')
@@ -35,12 +35,19 @@ async function run(ctx,demo){
  const {port}=reserve.address();await new Promise(resolve=>reserve.close(resolve))
  const origin='http://127.0.0.1:'+port
  const srv=httpService(store,{origin,readReport:readerWorker.read})
+ const prefix=process.env.WS_TEST_SUBPATH==='1'?'/tools/analytics':''
+ const base=origin+prefix
+ if(prefix)srv.prependListener('request',req=>{
+   if(req.url.startsWith(prefix+'/'))req.url=req.url.slice(prefix.length)
+   else req.url='/outside-mount'
+ })
  srv.listen(port,'127.0.0.1');await once(srv,'listening')
  const page=await ctx.newPage()
  page.setDefaultTimeout(12000)
  const requestIssues=[]
  await page.route('**/*',r=>{
-   if(!r.request().url().startsWith(origin+'/')){requestIssues.push('external');return r.abort()}
+   const target=new URL(r.request().url())
+   if(target.origin!==origin||!target.pathname.startsWith(prefix+'/')){requestIssues.push('outside mount');return r.abort()}
    return r.continue()
  })
  page.on('pageerror',e=>requestIssues.push(e.name+' '+e.message.slice(0,90)))
@@ -68,6 +75,8 @@ async function run(ctx,demo){
  }
  const idle=async()=>{await page.waitForFunction(()=>!document.querySelector('#report[aria-busy]')&&!document.querySelector('dialog[open]'))}
  const axe=async label=>{
+   // Check the settled controls, including the dialog and any content transition.
+   await page.evaluate(()=>Promise.allSettled(document.getAnimations().filter(a=>a.effect?.getTiming().iterations!==Infinity).map(a=>a.finished)).then(()=>{}))
    const v=await page.evaluate(async()=>{const r=await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})
     return r.violations.map(x=>({id:x.id,n:x.nodes.length,target:x.nodes[0].target.join(' '),why:x.nodes[0].failureSummary.slice(0,180)}))})
    emit({axe:label,violations:v})
@@ -80,7 +89,7 @@ async function run(ctx,demo){
    if(state.overflow>1||state.broken||state.unnamed){emit({label,state});failures.push(label)}
  }
  try{
-   await page.goto(origin)
+   await page.goto(base+'/')
    // Inject the accessibility evaluator through the test harness, independently of the app CSP.
    if(!await page.evaluate(()=>!!window.axe)){
      const {readFileSync}=await import('node:fs')
@@ -101,11 +110,33 @@ async function run(ctx,demo){
    await page.waitForTimeout(450)
    if(!demo){
      await page.getByText('Connect your first website').waitFor()
-     await click('add');await field('host').fill('hello.example')
+     await click('add');await field('host').fill('https://hello.example/')
+     await axe('connect')
+     await page.locator('.setup-options summary').first().click()
+     assert(await page.locator('.setup-options').first().evaluate(el=>el.open),'Clicking Collection should reveal source and privacy choices')
      await page.locator('[name=mode]').selectOption('both')
+     assert.match(await page.locator('#setup-mode').textContent(),/Script \+ logs/)
+     await page.locator('.setup-options summary').last().click()
      await field('campaigns').fill('winter')
      await submit()
      await page.getByText('Collect from hello.example').waitFor()
+     const signalsPanel=page.locator('#signals')
+     await page.getByRole('button',{name:'Enable checks'}).waitFor()
+     assert.equal(await signalsPanel.getByText('Waiting for data').count(),2)
+     await axe('script and checks')
+     await page.getByText('Check settings',{exact:true}).click()
+     await field('path').fill('/health')
+     await page.getByRole('button',{name:'Enable checks'}).click()
+     await page.getByRole('button',{name:'Pause checks'}).waitFor()
+     assert.equal(store.meta('probe:1'),'pending')
+     const destinations=[]
+     await checkSites(store,[],Date.now(),async(host,path)=>{
+       destinations.push([host,path])
+       return {code:204,ms:82}
+     })
+     assert.deepEqual(destinations,[['hello.example','/health']])
+     await signalsPanel.getByText('HTTP 204 · 82 ms').waitFor()
+     assert.equal(await signalsPanel.getByText('Waiting for data').count(),2)
      await click('close');await idle()
      await page.getByText('No qualifying views yet').waitFor()
      await click('go:settings');await idle()
@@ -118,12 +149,17 @@ async function run(ctx,demo){
      await field('goal').fill('signup')
      await submit();await idle()
      assert.equal(store.site(1).definitions.length,2)
-     startChecks(store,1,Date.now())
      await click('go:overview');await idle()
      await page.locator('#definition').selectOption('1')
      await idle()
      await page.keyboard.press('Control+k')
      await page.locator('#query').fill('Monitor production');await page.keyboard.press('Enter')
+     await click('uptime:1')
+     await page.getByRole('button',{name:'Pause checks'}).click()
+     await page.getByRole('button',{name:'Resume checks'}).click()
+     await page.getByRole('button',{name:'Pause checks'}).waitFor()
+     await click('connected:1');await idle()
+     await page.getByRole('heading',{name:'Monitor production'}).waitFor()
      await page.locator('.probe-info summary').click()
      await click('maintenance')
      const next=new Date(Date.now()+3600000).toISOString().slice(0,16)
@@ -141,7 +177,7 @@ async function run(ctx,demo){
      await click('close');await idle()
      await page.waitForFunction(()=>!document.querySelector('#overlay pre'))
      // A one-time secret cannot outlive the session in which it was requested.
-     await page.route(origin+'/api/v1/tokens',async route=>{
+     await page.route(base+'/api/v1/tokens',async route=>{
        const response=await route.fetch()
        store.db.exec('DELETE FROM sessions')
        await route.fulfill({response})
@@ -155,12 +191,46 @@ async function run(ctx,demo){
      await field('password').fill(password)
      await submit()
      await page.getByText('No qualifying views yet').waitFor()
+     await click('go:settings');await idle()
+     await page.setViewportSize({width:390,height:800})
+     await click('add')
+     await field('host').fill('store.example')
+     await page.keyboard.press('Enter')
+     await page.getByText('Collect from store.example').waitFor()
+     await signalsPanel.getByText('Waiting for data').waitFor()
+     assert.equal(store.site(2).mode,'browser')
+     assert.equal(store.site(2).privacy,'counts')
+     assert.equal(await page.locator('#overlay').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true)
+     await axe('mobile setup')
+     await page.emulateMedia({colorScheme:'dark'})
+     await axe('mobile setup dark')
+     await page.emulateMedia({colorScheme:'light'})
+     // Exercise both clipboard results without touching the user's system clipboard.
+     await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+       async writeText(text){window.copied=text}
+     }}))
+     await click('copy-script')
+     const copied=await page.evaluate(()=>window.copied)
+     assert.equal(copied,await page.locator('#install-code').textContent())
+     assert(copied.includes('data-site="2"')&&copied.includes(base+'/tracker.js')&&!copied.includes('token'))
+     await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:undefined}))
+     await click('copy-script')
+     assert.equal(await page.evaluate(()=>getSelection().toString()),copied)
+     const observed=await fetch(base+'/collect/2',{method:'POST',headers:{Origin:'https://store.example','User-Agent':'Mozilla/5.0 Chrome/135','Content-Type':'text/plain'},
+       body:JSON.stringify({id:randomBytes(16).toString('hex'),kind:'view',path:'/'})})
+     assert.equal(observed.status,204)
+     await signalsPanel.getByText(/Received ·/).waitFor()
+     assert.equal(store.db.prepare('SELECT count(*) n FROM coverage WHERE site=2').get().n,0)
+     await click('connected:2');await idle()
+     await page.locator('#trend').waitFor()
+     await page.setViewportSize({width:1366,height:930})
+     emit('PASS domain-only setup, explicit checks, independent automatic verification, script copy and selection fallback')
      await click('logout');await page.locator('#account').waitFor()
      emit('PASS credential display, clearing on close and interrupted session during issuance')
      emit('PASS owner bootstrap, empty workspace, onboarding, access and sign-out')
      const client=await ctx.newPage(),signals=[]
      try{
-       const tracker=await (await fetch(origin+'/tracker.js')).text()
+       const tracker=await (await fetch(base+'/tracker.js')).text()
        await client.route('**/*',async route=>{
          const req=route.request()
          if(req.url()==='https://hello.example/products/hidden?private=1&utm_campaign=winter'){
@@ -208,13 +278,24 @@ async function run(ctx,demo){
      await screenshot('dark')
      for(const key of ['sites','dates','filter','export','nav:overview','nav:0','nav:1','nav:2']){
        await click(key)
-       await page.waitForTimeout(190)
-       const pos=await page.evaluate(()=>{
-         const b=document.querySelector('button[aria-expanded=true]'), p=document.getElementById(b.getAttribute('aria-controls'))
+       const pos=await button(key).evaluate(async b=>{
+         const p=document.getElementById(b.getAttribute('aria-controls'))
+         // WebKit can install the starting style a frame after opening a popover.
+         // Flush layout and check its painted state, even when getAnimations() is initially empty.
+         const started=performance.now()
+         const initial=p.getBoundingClientRect().top-b.getBoundingClientRect().bottom
+         let settled=0
+         do{
+           await new Promise(requestAnimationFrame)
+           const style=getComputedStyle(p)
+           const still=style.opacity==='1'&&['none','0px','0px 0px'].includes(style.translate)&&!p.getAnimations().some(a=>a.playState==='running')
+           settled=still?settled+1:0
+         }while(settled<3&&performance.now()-started<1200)
          const rect=p.getBoundingClientRect()
-         return {gap:rect.top-b.getBoundingClientRect().bottom,visible:rect.left>=0&&rect.right<=innerWidth}
+         return {initial,gap:rect.top-b.getBoundingClientRect().bottom,visible:rect.width>0&&rect.left>=0&&rect.right<=innerWidth,settled:settled===3}
        })
-       check(Math.abs(pos.gap-6)<1&&pos.visible,'position '+key)
+       if(key==='sites')emit({siteMenu:pos})
+       check(pos.settled&&Math.abs(pos.gap-6)<1&&pos.visible,'position '+key+' '+JSON.stringify(pos))
        if(key==='sites')check(!await page.locator('#site-menu [data-act="add"]').count(),'demo add disabled')
        await page.keyboard.press('Escape')
        await page.waitForTimeout(180)

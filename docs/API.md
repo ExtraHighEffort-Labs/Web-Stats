@@ -89,12 +89,21 @@ The public tracker posts a single JSON object as `text/plain` without credential
 
 Cookie-authenticated POST requests must send the configured Origin. Use `application/json`. `/api/setup` takes a one-time `code` plus `login` and `password`. `/api/login` takes the latter two. Success sets an HttpOnly session cookie. POST `/api/logout` with the session cookie alone to revoke it. Bearer and mixed credentials cannot log out a browser session. Setup and login share 12 attempts per source address every five minutes. Names use 2–32 ASCII letters, digits, underscores or hyphens. Passwords require at least 14 characters and at most 256 UTF-8 bytes.
 
+### Connection status
+
+Use an owner session outside demo mode for `GET /api/v1/connection?site=1`. This lightweight read shares the reporting limit. It never contacts the website. `browserAt` is the latest accepted browser pageview and `logsAt` is the latest logged request, both in Unix milliseconds. Missing values are null. Compare them with `now` from the same response. `collector` describes the latest periodic log scan, when available.
+
+`monitor` includes the source (`dashboard` or `file`), enabled flag, path, seconds, locked flag, current state and last recorded result. The possible states are `off`, `pending`, `up`, `down`, `stale` and `unavailable`. A previous result can remain in `last` after a pause or failed DNS lookup. Use `state` for current status. No setup action attests closed-day coverage.
+
+### Owner actions
+
 The following owner-only POST routes have prefix `/api/v1/`.
 
 | Path | Body | Result |
 | --- | --- | --- |
 | `sites` | `host`, optional `mode` (logs, browser or both), `privacy` (counts or daily), configuration below | 200 with the new site. Up to 50 sites. |
 | `configure` | `site` plus any of `routes`, `events`, `goal`, `funnel`, `campaigns` or `referrers` | 200 with updated site. Mode and privacy are fixed at creation. |
+| `monitor` | `site`, boolean `enabled`, optional `path` and `seconds` | 200 with connection status. First enable defaults to `/` and 60 seconds for new checks. Only simple paths on the registered HTTPS domain and intervals of 30–3600 seconds are allowed. Send only `site` and `enabled` to pause or resume. File-managed checks return 409. Demo mode rejects changes. |
 | `users` | `site`, `login`, `password` | 200 with reader ID. |
 | `tokens` | `site`, `scope` (read or ingest), `days` (1–365) | 200 with `id` and one-time `secret`. |
 | `revoke` | `type` (user or token), `id` | 204. Revoking a user removes their sessions. |

@@ -1,4 +1,7 @@
 services:
   web-stats:
-    image: web-stats:0.1.0-rc.2
+    image: web-stats:0.1.0-rc.3
+    pull_policy: never
+  setup:
+    image: web-stats:0.1.0-rc.3
     pull_policy: never

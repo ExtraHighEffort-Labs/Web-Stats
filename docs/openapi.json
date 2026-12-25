@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Web-Stats local API",
-    "version": "0.1.0-rc.2",
+    "version": "0.1.0-rc.3",
     "description": "Requests with session cookies require an exact matching Origin on POST. Read and ingest tokens have separate permissions. See API.md for scope, limits and measurement rules."
   },
   "servers": [
@@ -225,6 +225,57 @@
               }
             }
           }
+        }
+      }
+    },
+    "/api/v1/connection": {
+      "get": {
+        "summary": "Check individual sources for one site (owner session, outside the demo)",
+        "security": [{ "session": [] }],
+        "parameters": [
+          { "in": "query", "name": "site", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current settings and observations. Timestamps are Unix milliseconds.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Connection" } } }
+          },
+          "400": { "description": "Missing or invalid site ID" },
+          "401": { "description": "Sign in first" },
+          "403": { "description": "Owner session required outside the demo" },
+          "404": { "description": "Unknown site" },
+          "429": { "description": "Read limit reached" }
+        }
+      }
+    },
+    "/api/v1/monitor": {
+      "post": {
+        "summary": "Enable, pause or resume HTTPS HEAD checks on the registered domain",
+        "security": [{ "session": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "site": { "type": "integer", "minimum": 1 },
+              "enabled": { "type": "boolean" },
+              "path": { "type": "string", "pattern": "^/(?!/)(?!.*//)[a-zA-Z0-9/_-]{0,99}$", "description": "Default / on first enable. Immutable after activation." },
+              "seconds": { "type": "integer", "minimum": 30, "maximum": 3600, "description": "Default 60 for new schedules. Immutable after activation." }
+            },
+            "required": ["site", "enabled"]
+          } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved settings with the current connection status",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Connection" } } }
+          },
+          "400": { "description": "Invalid setting or schedule" },
+          "401": { "description": "Sign in first" },
+          "403": { "description": "Owner session and matching origin required outside the demo" },
+          "404": { "description": "Unknown site" },
+          "409": { "description": "File-managed or locked settings" }
         }
       }
     },
@@ -1832,6 +1883,32 @@
     }
   },
   "components": {
+    "schemas": {
+      "Connection": {
+        "type": "object",
+        "required": ["site", "now", "browserAt", "logsAt", "collector", "monitor"],
+        "properties": {
+          "site": { "type": "integer" },
+          "now": { "type": "integer" },
+          "browserAt": { "type": ["integer", "null"], "description": "Last browser pageview time" },
+          "logsAt": { "type": ["integer", "null"], "description": "Last logged request time" },
+          "collector": { "type": ["object", "null"], "description": "Last scan of a configured log" },
+          "monitor": {
+            "type": "object",
+            "required": ["source", "enabled", "path", "seconds", "locked", "state", "last"],
+            "properties": {
+              "source": { "enum": ["dashboard", "file"] },
+              "enabled": { "type": "boolean" },
+              "path": { "type": "string" },
+              "seconds": { "type": "integer" },
+              "locked": { "type": "boolean" },
+              "state": { "enum": ["off", "pending", "up", "down", "stale", "unavailable"] },
+              "last": { "type": ["object", "null"], "description": "Historical result with at, code, ms and ok. Use state for current status." }
+            }
+          }
+        }
+      }
+    },
     "securitySchemes": {
       "session": { "type": "apiKey", "in": "cookie", "name": "ws_session" },
       "token": { "type": "http", "scheme": "bearer" }

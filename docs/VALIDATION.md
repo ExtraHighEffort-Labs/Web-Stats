@@ -1,10 +1,21 @@
 # Release verification
 
-**Web-Stats 0.1.0-rc.2 · 2026-12-25 · Local evidence**
+## Onboarding changes in 0.1.0-rc.3
+
+This working tree is unreleased. The checks below use synthetic data and isolated environments. The signature, inventory and prior review of RC2 cover only the original RC2 artifacts.
+
+- A clean source package installed offline with one runtime dependency on Windows and Node 24.16.0. All 38 Node tests passed on Windows and on Ubuntu 24.04 with Node 24.22.3. The installation, recovery, package and 100,000-observation mixed workload checks also passed.
+- A disposable Ubuntu system ran the application as a dynamic systemd user with an inherited Unix socket behind nginx. A synthetic HTTPS site verified the path redirect, dashboard assets, sign-in, cookie scope, export, restart persistence, logout and continued availability of a separate root page.
+- On a disposable Linux host, Docker Engine 29.10.2 and Compose 5.8.1 started a new service using the one-command setup. The code appeared in the setup output and was absent from service logs. Running setup with an existing owner preserved access. The matching local image override also worked.
+- The container test exercised schema 3 upgrade, read-only log import, changing uptime settings without restarting, backup, recovery to a new volume and restarting the original. A fixture resolving to a documentation-only address produced no availability sample and failed readiness while enabled. Pausing restored readiness. Recovery left dashboard checks off. A separate TLS fixture and simulated schedules exercised actual HEAD requests, failures, cadence, gaps and late responses after pause.
+- The OpenAPI 3.1 document validated with 25 paths. Owner, reader, token and origin checks cover both new endpoints. Browser views, logged requests, custom events and uptime checks were tested independently. These checks do not attest coverage of real traffic.
+- Chromium 159.0.8154.6, Firefox 159.0 and WebKit 27.2 passed the browser suite on isolated Linux displays without external networking. Each engine exercised domain-only and combined-source setup, automatic updates, monitor controls, keyboard submission, narrow layouts and the clipboard success and denial paths. The clipboard was isolated from the host. Nine axe-core checks per engine reported zero violations, including both mobile setup themes. These checks do not cover a physical phone or a human screen-reader session.
+
+## Prior candidate · 0.1.0-rc.2 · 2026-12-25
 
 All analytics, hostnames, credentials, incidents and cost examples used for these checks were synthetic. These tests establish behavior on the specified environments. They cannot establish accuracy on a particular website, global uptime, legal compliance or production capacity.
 
-## Results
+### RC2 results
 
 | Area | Evidence | Limits |
 | --- | --- | --- |
@@ -87,6 +98,8 @@ For the Compose drill, use a **disposable Linux VM** with a local Docker daemon,
 docker build --pull -t web-stats:test .
 node scripts/container.mjs web-stats:test
 ```
+
+Set `WS_TEST_SUBPATH=1` to exercise dashboard and API traffic behind a simulated reverse proxy prefix. The test rejects requests outside the assigned directory.
 
 ## Publication checks
 

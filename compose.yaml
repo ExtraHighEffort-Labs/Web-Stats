@@ -1,25 +1,40 @@
+x-runtime: &runtime
+  build:
+    context: .
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  tmpfs:
+    - /tmp:size=32m,mode=1777
+  environment:
+    WS_ORIGIN: ${WS_ORIGIN:-http://127.0.0.1:4317}
+    WS_ZONE: ${WS_ZONE:-UTC}
+    WS_RETENTION: ${WS_RETENTION:-90}
+    WS_DEMO: ${WS_DEMO:-0}
+    WS_TRUST_PROXY: ${WS_TRUST_PROXY:-0}
+    WS_COUNTRY: ${WS_COUNTRY:-0}
+  volumes:
+    - webstats:/data
+
 services:
   web-stats:
-    build:
-      context: .
+    <<: *runtime
     restart: unless-stopped
-    init: true
-    read_only: true
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
-    tmpfs:
-      - /tmp:size=32m,mode=1777
     ports:
       - "127.0.0.1:4317:4317"
-    environment:
-      WS_ORIGIN: ${WS_ORIGIN:-http://127.0.0.1:4317}
-      WS_ZONE: ${WS_ZONE:-UTC}
-      WS_RETENTION: ${WS_RETENTION:-90}
-      WS_DEMO: ${WS_DEMO:-0}
-      WS_TRUST_PROXY: ${WS_TRUST_PROXY:-0}
-      WS_COUNTRY: ${WS_COUNTRY:-0}
-    volumes:
-      - webstats:/data
+  setup:
+    <<: *runtime
+    profiles: [tools]
+    depends_on:
+      web-stats:
+        condition: service_healthy
+    network_mode: none
+    logging:
+      driver: none
+    healthcheck:
+      disable: true
+    command: ["node", "src/cli.mjs", "welcome"]
 volumes:
   webstats: {}

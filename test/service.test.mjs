@@ -11,8 +11,8 @@ import {token,hash,DAY} from '../src/core.mjs'
 import {report,live} from '../src/reports.mjs'
 import {settings} from '../src/core.mjs'
 import {eventFact} from '../src/collect.mjs'
-import {checkStats,probe,recordCheck,startChecks,sealDay} from '../src/monitor.mjs'
-import {cycle} from '../src/jobs.mjs'
+import {checkStats,probe,recordCheck,startChecks,sealDay,connection,setProbe} from '../src/monitor.mjs'
+import {cycle,checkSites,ready} from '../src/jobs.mjs'
 import {reader} from '../src/reader.mjs'
 
 function temp(t,dispose){
@@ -32,7 +32,8 @@ test('single use setup, cookie flags, scope, CSRF, origin, collection, APIs, exp
  const s=database(file)
  const worker=reader(file,{})
  const origin='http://127.0.0.1:4317'
- const server=httpService(s,{origin,now:()=>time,readReport:worker.read})
+ const sources=[{host:'other.example',probe:'/health',seconds:60}]
+ const server=httpService(s,{origin,now:()=>time,readReport:worker.read,sources})
  server.listen(0,'127.0.0.1')
  await once(server,'listening')
  const http=await import('node:http')
@@ -92,6 +93,19 @@ test('single use setup, cookie flags, scope, CSRF, origin, collection, APIs, exp
  await send('/api/logout',{},{cookie,bearer:ingest.secret,status:403})
  await send('/api/v1/sites',null,{cookie})
  const write={bearer:ingest.secret,from:null}
+ const connect='/api/v1/connection?site=1',monitor='/api/v1/monitor',enable={site:1,enabled:true}
+ for(const actor of [opts,write,{bearer:read.secret}]){
+   await send(connect,null,{...actor,status:403})
+   await send(monitor,enable,{...actor,status:403})
+ }
+ await send(connect,null,{status:401})
+ await send(monitor,enable,{cookie,from:'https://other.example',status:403})
+ await send(monitor,{...enable,site:2},{cookie,status:409})
+ await send(monitor,{...enable,host:'other.example'},{cookie,status:400})
+ await send(monitor,{...enable,path:'//other.example'},{cookie,status:400})
+ await send(monitor,{...enable,seconds:29},{cookie,status:400})
+ assert.equal((await send(connect,null,{cookie})).json.monitor.state,'off')
+ assert.equal((await send('/api/v1/connection?site=2',null,{cookie})).json.monitor.source,'file')
  await send('/api/v1/report',null,{...write,status:403})
  await send('/api/v1/events',{site:1},{bearer:read.secret,status:403})
  for(const id of [1,2]){
@@ -129,7 +143,15 @@ test('single use setup, cookie flags, scope, CSRF, origin, collection, APIs, exp
  await send('/collect/1',client,{status:403})
  const publicOptions={from:'https://'+host,status:204,headers:{'User-Agent':'Mozilla/5.0 Chrome/131.0','Content-Type':'text/plain'}}
  await send('/collect/1',{...client,id:token()},{...publicOptions,headers:{...publicOptions.headers,'Sec-GPC':'1'}})
+ const waiting=(await send(connect,null,{cookie})).json
+ assert.equal(waiting.browserAt,null,'Server events, opted-out views and uptime checks must not verify a script')
+ assert.equal(waiting.logsAt,null)
  await send('/collect/1',client,publicOptions);await send('/collect/1',client,publicOptions)
+ assert.equal((await send(connect,null,{cookie})).json.browserAt,time)
+ assert.equal((await send('/api/v1/connection?site=2',null,{cookie})).json.browserAt,null)
+ assert.equal((await send(monitor,enable,{cookie})).json.monitor.state,'pending')
+ assert.equal((await send(monitor,{site:1,enabled:false},{cookie})).json.monitor.state,'off')
+ await send(monitor,enable,{cookie})
  const reportUrl='?site=1&from=2026-11-30&to=2026-11-30'
  const stats=await send('/api/v1/report'+reportUrl,null,{bearer:read.secret})
  assert.equal(stats.json.stats.views,1)
@@ -149,6 +171,11 @@ test('single use setup, cookie flags, scope, CSRF, origin, collection, APIs, exp
  try{
   assert.equal(recovery.db.prepare('SELECT count(*) n FROM sessions').get().n,0)
   assert.equal(recovery.db.prepare('SELECT count(*) n FROM tokens').get().n,0)
+  assert.equal(recovery.meta('uiProbe:1'),undefined)
+  let attempted=false
+  await checkSites(recovery,[],now,()=>{attempted=true})
+  assert.equal(attempted,false,'No automatic outbound traffic after restore')
+  assert.equal(connection(recovery,recovery.site(1),[],time).monitor.enabled,false)
   assert.equal(report(recovery,null,{site:1,from:'2026-11-30',to:'2026-11-30'},time).stats.views,1)
  }finally{recovery.close()}
  await send('/api/v1/revoke',{type:'token',id:read.id},{cookie,status:204})
@@ -161,6 +188,97 @@ test('single use setup, cookie flags, scope, CSRF, origin, collection, APIs, exp
  await send('/api/v1/sites',null,{cookie,status:401})
  time+=2*DAY
  await send('/api/v1/events',event,{...write,status:401})
+})
+test('dashboard checks survive restart, reserve slots, preserve gaps and stop on pause or erase',async t=>{
+ let s
+ const dir=temp(t,()=>s.close()),file=join(dir,'checks.sqlite')
+ s=database(file)
+ const site=s.add({host,mode:'both'})
+ const cfg={sources:[]},minute=60000
+ const status=at=>connection(s,site,[],at).monitor
+ let calls=0
+ const run=(at,result)=>checkSites(s,[],at,async(domain,path)=>{
+   calls++
+   assert.equal(domain,host)
+   assert.equal(path,'/health')
+   if(!result)throw Error('No DNS result')
+   return {code:result,ms:140}
+ })
+ await run(now,200)
+ assert.equal(calls,0)
+ for(const path of ['http://other.example/','/ok?q=1','//bad','/../private',null]){
+   assert.throws(()=>setProbe(s,site.id,[],{enabled:true,path},now))
+ }
+ setProbe(s,site.id,[],{enabled:true,path:'/health',seconds:60},now)
+ assert.equal(ready(s,cfg,now),false)
+ assert.equal(status(now).state,'pending')
+ await run(now,200)
+ assert.equal(status(now).state,'up')
+ assert.equal(ready(s,cfg,now),true)
+ assert.equal(status(now+2*minute).state,'stale')
+ s.close()
+ s=database(file)
+ await run(now+1,500)
+ assert.equal(calls,1)
+ await run(now+minute,503)
+ assert.equal(status(now+minute).state,'down')
+ assert.equal(ready(s,cfg,now+minute),true)
+ await run(now+2*minute)
+ await run(now+2*minute+5000,200)
+ assert.equal(calls,3)
+ assert.equal(status(now+2*minute).state,'unavailable')
+ assert.equal(ready(s,cfg,now+2*minute),false)
+ const pause=async()=>{
+   setProbe(s,site.id,[],{enabled:false},now+3*minute)
+   return {code:200,ms:1}
+ }
+ await checkSites(s,[],now+3*minute,pause)
+ assert.equal(status(now+3*minute).state,'off')
+ assert.equal(ready(s,cfg,now+3*minute),true)
+ await run(now+4*minute,200)
+ assert.equal(calls,3)
+ assert.throws(()=>setProbe(s,site.id,[],{enabled:true,path:'/other'},now+5*minute),/original/)
+ setProbe(s,site.id,[],{enabled:true},now+5*minute)
+ assert.equal(status(now+5*minute).state,'pending')
+ await run(now+5*minute,200)
+ const stats=checkStats(s,[site.id],now,now+6*minute)
+ assert.equal(stats.checks,3)
+ assert.equal(stats.uptime,null)
+ assert.equal(s.db.prepare('SELECT count(*) n FROM coverage').get().n,0)
+ eraseSite(s,site.id,host)
+ assert.equal(s.meta('uiProbe:1'),undefined)
+ assert.equal(s.meta('probeSlot:1'),undefined)
+ await run(now+6*minute,200)
+ assert.equal(calls,4)
+})
+test('setup reports each source independently and demo never schedules a check',async t=>{
+ const dir=temp(t,()=>{demo.close();normal.close()})
+ const demo=database(join(dir,'demo.sqlite'),{demo:true})
+ const normal=database(join(dir,'real.sqlite'))
+ const sample=demo.add({host,mode:'browser'})
+ assert.throws(()=>setProbe(demo,sample.id,[],{enabled:true},now),/Demo is isolated/)
+ let probes=0
+ await checkSites(demo,[{host,probe:'/'}],now,async()=>{probes++})
+ assert.equal(probes,0)
+ const site=normal.add({host,mode:'both'})
+ const status=()=>connection(normal,site,[],now)
+ normal.write({site:site.id,kind:'request',at:now-1,dedupe:'request'})
+ normal.write({site:site.id,kind:'document',at:now-2,dedupe:'document'})
+ normal.write({site:site.id,kind:'view',at:now-360000,dedupe:'old'})
+ normal.write({site:site.id,kind:'error',at:now,dedupe:'error'})
+ assert.equal(status().logsAt,now-1)
+ assert.equal(status().browserAt,now-360000)
+ assert.equal(status().monitor.state,'off')
+ setProbe(normal,site.id,[],{enabled:true},now)
+ const file=[{host,probe:'/health'}],destinations=[]
+ await checkSites(normal,file,now,async(domain,path)=>{
+   destinations.push([domain,path])
+   return {code:200,ms:24}
+ })
+ assert.deepEqual(destinations,[[host,'/health']])
+ assert.equal(connection(normal,site,file,now).monitor.source,'file')
+ assert.throws(()=>setProbe(normal,site.id,file,{enabled:false},now),/collector file/)
+ assert.equal(status().browserAt,now-360000)
 })
 test('rate windows expire when quiet and a full collection budget cannot lock out users',()=>{
  let time=now

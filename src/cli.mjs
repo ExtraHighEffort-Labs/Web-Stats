@@ -43,7 +43,7 @@ async function main(){
     s.close()
     console.log({before:previous,after:integrity(file),backup:recovery});return
   }
-  requireThat(['serve','setup','demo','reset-password','import','seal','erase-site'].includes(cmd),'Unknown command')
+  requireThat(['serve','setup','welcome','demo','reset-password','import','seal','erase-site'].includes(cmd),'Unknown command')
   const cfg=demo?{sources:[]}:config(env.WS_CONFIG)
   const s=database(file,options)
   try{
@@ -53,7 +53,14 @@ async function main(){
       console.log('Site erased. Retire any separate source logs, exports and backups according to your policy.')
       return
     }
-    if(cmd==='setup'){
+    if(cmd==='welcome'||cmd==='setup'){
+      if(cmd==='welcome'){
+        console.log('Open '+(env.WS_ORIGIN||'http://127.0.0.1:4317')+(demo?' (synthetic demo)':''))
+        if(s.db.prepare('SELECT 1 FROM users LIMIT 1').get()){
+          console.log('Already configured. Sign in with your existing account.')
+          return
+        }
+      }
       console.log('One-time owner code (15 minutes): '+issueSetup(s))
       return
     }
@@ -81,18 +88,18 @@ async function main(){
     const port=integer(Number(env.WS_PORT||4317),1,65535)
     const origin=env.WS_ORIGIN||'http://127.0.0.1:'+port
     const host=env.WS_BIND||'127.0.0.1'
+    const activated=env.WS_SOCKET_ACTIVATION==='1'
+    if(activated)requireThat(process.platform==='linux'&&env.LISTEN_PID===String(process.pid)&&env.LISTEN_FDS==='1',
+      'Expected exactly one inherited systemd socket. Refusing to open a TCP listener.')
     requireThat(['127.0.0.1','0.0.0.0'].includes(host),'Invalid bind address')
     requireThat(host!=='0.0.0.0'||env.WS_CONTAINER==='1'||origin.startsWith('https://'),'Use HTTPS with a public bind.')
     s.ranges=vendorRanges(cfg.vendors)
-    const server=httpService(s,{origin,proxy:env.WS_TRUST_PROXY==='1',geo:env.WS_COUNTRY==='1',ready:now=>reports.available()&&ready(s,cfg,now),readReport:(...args)=>reports.read(...args)})
+    const server=httpService(s,{origin,sources:cfg.sources,proxy:env.WS_TRUST_PROXY==='1',geo:env.WS_COUNTRY==='1',ready:now=>reports.available()&&ready(s,cfg,now),readReport:(...args)=>reports.read(...args)})
     const reports=reader(file,options,()=>{
       if(!closing){console.error('Report service stopped. Restart required.');process.exitCode=1;stop()}
     })
-    const roles=demo?[]:['logs']
-    if(!demo){
-      activateWebhook(s,webhookConfig(cfg.webhook,env.WS_WEBHOOK_SECRET_FILE))
-      if(cfg.webhook||cfg.sources.some(row=>row.probe))roles.push('monitor')
-    }
+    const roles=demo?[]:['logs','monitor']
+    if(!demo)activateWebhook(s,webhookConfig(cfg.webhook,env.WS_WEBHOOK_SECRET_FILE))
     const jobs=roles.map(role=>new Worker(new URL('./jobs.mjs',import.meta.url),
       {workerData:{file,options,cfg,role,directory:env.WS_LOG_DIR||'logs'}}))
     let closing=false
@@ -106,7 +113,7 @@ async function main(){
       job.on('error',()=>{console.error('Collector stopped. Restart required.');process.exitCode=1;stop()})
       job.on('exit',()=>{if(!closing){process.exitCode=1;stop()}})
     }
-    server.listen(port,host,()=>{
+    server.listen(activated?{fd:3}:{port,host},()=>{
       console.log('Web-Stats '+(demo?'(synthetic) ':'')+origin)
       if(!s.db.prepare('SELECT 1 FROM users LIMIT 1').get()){
         if(demo&&process.stdout.isTTY)console.log('One-time demo setup code: '+issueSetup(s))

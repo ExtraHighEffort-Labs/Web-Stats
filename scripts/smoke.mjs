@@ -44,13 +44,17 @@ try{
  env.WS_CONFIG=resolve('collector.example.json')
  cli('validate')
  env.WS_CONFIG=''
- const setup=cli('setup').match(/: ([A-Za-z0-9_-]{43})/)[1]
  await serve()
+ const welcome=cli('welcome')
+ assert(welcome.includes(origin))
+ const setup=welcome.match(/: ([A-Za-z0-9_-]{43})/)[1]
  execFileSync(process.execPath,['src/check.mjs'],options)
  const owner={login:'local_owner',password:randomUUID()}
  const first=await post('/api/setup',{...owner,code:setup})
  assert.equal(first.status,200)
  const session=cookie(first)
+ const repeated=cli('welcome')
+ assert(repeated.includes('Already configured')&&!repeated.includes('owner code'))
  const added=await post('/api/v1/sites',{host:'fixture.example',mode:'logs',privacy:'daily'},session)
  assert.equal(added.status,200)
  const date=new Date(Date.now()-86400000).toISOString().slice(0,10)

@@ -1,7 +1,7 @@
 import {lookup} from 'node:dns/promises'
 import {request} from 'node:https'
 import {BlockList,isIPv4} from 'node:net'
-import {integer,requireThat,percentile,rate,shift,DAY,total} from './core.mjs'
+import {integer,requireThat,percentile,rate,shift,DAY,total,token} from './core.mjs'
 import {transaction} from './store.mjs'
 
 export const defaults={fail:3,recover:2,slow:400,threshold:1}
@@ -34,6 +34,48 @@ export function startChecks(s,id,at,seconds=60){
   s.db.prepare('INSERT INTO monitors VALUES(?,?,?)').run(id,started,seconds*1000)
   return {started,interval:seconds*1000}
 }
+export function probePath(path){
+  requireThat(typeof path==='string'&&/^\/[a-zA-Z0-9/_-]{0,99}$/.test(path)&&!path.includes('//'),'Use a path on the configured website')
+  return path
+}
+// A host configured by the operator always wins, including before its first check.
+export function probeSettings(s,site,sources){
+  const file=sources.find(row=>row.host===site.host&&row.probe)
+  if(file)return {source:'file',enabled:true,path:file.probe,seconds:file.seconds??60}
+  const saved=s.meta('uiProbe:'+site.id)
+  if(saved)return {source:'dashboard',...JSON.parse(saved)}
+  const history=s.db.prepare('SELECT interval FROM monitors WHERE site=?').get(site.id)
+  return {source:'dashboard',enabled:false,path:'/',seconds:history?history.interval/1000:60}
+}
+export function setProbe(s,id,sources,data,now){
+  requireThat(!s.demo,'Demo is isolated',403)
+  requireThat(typeof data.enabled==='boolean'&&Object.keys(data).every(k=>['site','enabled','path','seconds'].includes(k)),'Choose whether to enable uptime checks.')
+  transaction(s.db,()=>{
+    const previous=probeSettings(s,s.site(id),sources)
+    requireThat(previous.source==='dashboard','This check is managed in the collector file.',409)
+    const path=probePath(data.path===undefined?previous.path:data.path)
+    const seconds=integer(data.seconds===undefined?previous.seconds:data.seconds,30,3600)
+    requireThat(!s.meta('uiProbe:'+id)||previous.path===path&&previous.seconds===seconds,'Keep the original path and interval for this history.',409)
+    if(previous.enabled===data.enabled)return
+    if(data.enabled)startChecks(s,id,now,seconds)
+    s.set('uiProbe:'+id,JSON.stringify({enabled:data.enabled,path,seconds,generation:token()}))
+    s.set('probe:'+id,data.enabled?'pending':'paused')
+  })
+}
+export function connection(s,site,sources,now){
+  const {id,mode}=site
+  const latest=s.db.prepare('SELECT max(at) at FROM facts WHERE site=? AND kind=? AND at<=?')
+  const at=kind=>latest.get(id,kind,now).at
+  const {source,enabled,path,seconds,generation}=probeSettings(s,site,sources)
+  const last=s.db.prepare('SELECT at,ok,code,ms FROM checks WHERE site=? ORDER BY at DESC LIMIT 1').get(id)??null
+  const status=s.meta('probe:'+id)
+  const state=!enabled?'off':status==='unavailable'?'unavailable':
+    status!=='ok'||!last?'pending':last.at>now||now-last.at>=seconds*2000?'stale':last.ok?'up':'down'
+  return {site:id,now,browserAt:mode==='logs'?null:at('view'),
+    logsAt:mode==='browser'?null:Math.max(at('request'),at('document'))||null,
+    collector:mode==='browser'?null:JSON.parse(s.meta('logs:'+id)||'null'),
+    monitor:{source,enabled,path,seconds,locked:!!generation||source==='file',state,last}}
+}
 export function scheduleMaintenance(s,id,{start,end},now){
   const schedule=s.db.prepare('SELECT interval FROM monitors WHERE site=?').get(id)
   requireThat(schedule,'Enable scheduled checks first.')
@@ -51,7 +93,7 @@ export function recordCheck(s,id,{at,ms,code}){
   requireThat(monitor&&Number.isSafeInteger(at)&&at>=monitor.started&&at%monitor.interval===0,'Check does not match its schedule')
   integer(code,0,599);integer(ms,0,60000)
   const ok=code>=200&&code<400?1:0
-  return transaction(db,()=>{
+  const save=()=>{
     const last=db.prepare('SELECT at FROM checks WHERE site=? ORDER BY at DESC LIMIT 1').get(id)
     if(last&&at<=last.at)return false
     db.prepare('INSERT INTO checks VALUES(?,?,?,?,?)').run(id,at,ok,ms,code)
@@ -65,7 +107,8 @@ export function recordCheck(s,id,{at,ms,code}){
     if(every(5,r=>r.ok&&r.ms>rule.slow))signal(db,id,'Slow responses',recent[4].at,at,true,'Five checks above '+rule.slow+' ms')
     if(every(rule.recover,r=>r.ok&&r.ms<=rule.slow))signal(db,id,'Slow responses',null,at,false)
     return true
-  })
+  }
+  return db.isTransaction?save():transaction(db,save)
 }
 export function sealDay(s,id,day,source,now,expected,{automatic=false}={}){
   const site=s.site(id)
@@ -137,7 +180,7 @@ export function monitoring(s,sites,dates,now,query){
     if(schedule){
       const last=db.prepare('SELECT at,code,ms,ok FROM checks WHERE site=? ORDER BY at DESC LIMIT 1').get(id)
       maintenance.push(...db.prepare('SELECT * FROM maintenance WHERE site=? AND end>? AND (start<? OR end>?) ORDER BY start LIMIT 100').all(id,Math.min(now,start),end,now))
-      probes.push({site:id,location:'local host',...schedule,last:last??null,
+      probes.push({site:id,location:'local host',...schedule,last:last??null,paused:s.meta('probe:'+id)==='paused',
         stale:!last||now-last.at>=2*schedule.interval})
     }
     history.push(...db.prepare('SELECT * FROM incidents WHERE site=? AND started<? AND (recovered IS NULL OR recovered>=?) ORDER BY started DESC LIMIT 100').all(id,end,start))
