@@ -25,6 +25,28 @@ function temp(t,dispose){
 const now=Date.UTC(2026,10,30)
 const host='demo.example'
 const spec=JSON.parse(readFileSync(new URL('../docs/openapi.json',import.meta.url),'utf8'))
+test('trusted embedding is exact, HTTPS only and limited to the HTML shell',async t=>{
+ const dir=temp(t,()=>{server.closeAllConnections();server.close();s.close()})
+ const s=database(join(dir,'test.sqlite'))
+ const origin='https://stats.example',frameOrigin='https://portal.example'
+ for(const invalid of ['*','https://*.example','http://portal.example',frameOrigin+'/','https://user@portal.example',frameOrigin+' https://other.example',frameOrigin+"; default-src *"]){
+   assert.throws(()=>httpService(s,{origin,frameOrigin:invalid}))
+ }
+ assert.throws(()=>httpService(s,{origin:'http://127.0.0.1',frameOrigin}))
+ const server=httpService(s,{origin,frameOrigin})
+ server.listen(0,'127.0.0.1')
+ await once(server,'listening')
+ const {get}=await import('node:http')
+ for(const path of ['/','/ui.js','/api/status','/api/v1/diagnostics']){
+   const headers=await new Promise((resolve,reject)=>{
+     get({host:'127.0.0.1',port:server.address().port,path,headers:{Host:'stats.example'}},r=>{
+       r.resume();resolve(r.headers)
+     }).on('error',reject)
+   })
+   assert(headers['content-security-policy'].endsWith('frame-ancestors '+(path==='/'?frameOrigin:"'none'")))
+   assert.equal(headers['x-frame-options'],path==='/'?undefined:'DENY')
+ }
+})
 test('single use setup, cookie flags, scope, CSRF, origin, collection, APIs, exports, revocation and logout',async t=>{
  const dir=temp(t,async()=>{server.closeAllConnections();server.close();await worker.close();s.close()})
  const file=join(dir,'data.sqlite')
@@ -79,6 +101,9 @@ test('single use setup, cookie flags, scope, CSRF, origin, collection, APIs, exp
  const readerLogin=await send('/api/login',user)
  const restricted=readerLogin.headers['set-cookie'][0].split(';')[0]
  const opts={cookie:restricted}
+ await send('/api/v1/diagnostics',null,{status:401})
+ await send('/api/v1/diagnostics',null,{...opts,status:403})
+ assert.deepEqual((await send('/api/v1/diagnostics',null,{cookie})).json.reports,{n:0,p50:null,p95:null,slow:0})
  assert.equal((await send('/api/v1/sites',null,opts)).json.sites.length,1)
  await send('/api/v1/sites',{host:'third.example'},{...opts,status:403})
  await send('/api/v1/access',null,{...opts,status:403})
@@ -154,6 +179,14 @@ test('single use setup, cookie flags, scope, CSRF, origin, collection, APIs, exp
  await send(monitor,enable,{cookie})
  const reportUrl='?site=1&from=2026-11-30&to=2026-11-30'
  const stats=await send('/api/v1/report'+reportUrl,null,{bearer:read.secret})
+ assert.match(stats.headers['server-timing'],/^report;dur=\d+\.\d{2}$/)
+ await send('/api/v1/diagnostics',null,{bearer:read.secret,status:403})
+ const health=(await send('/api/v1/diagnostics',null,{cookie})).json
+ assert.equal(health.reports.n,1)
+ assert.equal(health.ready,true)
+ assert.equal(health.failures,0)
+ assert(health.reports.p95>=0)
+ assert.equal(JSON.stringify(health).includes(host),false)
  assert.equal(stats.json.stats.views,1)
  assert.equal(stats.json.stats.visitors,null)
  assert.equal((await send('/api/v1/sites',null,{cookie})).json.browserAddress,false)

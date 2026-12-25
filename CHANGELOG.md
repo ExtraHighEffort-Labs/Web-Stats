@@ -1,5 +1,12 @@
 # Changes
 
+## 0.1.0-rc.5 · Unreleased
+
+- Open log-only workspaces with multiple websites on a combined overview. Inspect request volume, server errors and traffic by site. Counts-only sites keep their HTTP data visible even without audience metrics.
+- Reduce report processing overhead and skip historical queries when opening live traffic or settings.
+- Inspect readiness, recent report timings and application errors in **Settings → Web-Stats health**. Only the owner can read these measurements.
+- Allow one trusted HTTPS parent for embedded installations. Embedding stays disabled by default.
+
 ## 0.1.0-rc.4 · Unreleased
 
 - Discover virtual hosts from Nginx configuration, review candidate sites in Settings and connect multiple hosts at once. Inventory changes cannot silently redirect existing sites to different logs.

@@ -2,7 +2,15 @@
 
 The [OpenAPI 3.1 description](openapi.json) covers the management and reporting surface. The release candidate returns report schema 1. Use the origin configured for the installation. Keep tokens in a secret store. Keep personal data out of domains, route labels, query strings and event names.
 
+## Check dashboard health
+
+An owner session can read `GET /api/v1/diagnostics`. The response includes `started`, `at`, `ready`, the number of Web-Stats HTTP 5xx responses since startup (`failures`) and the most recent failure time (`lastFailure`). Timestamps use Unix milliseconds. Readiness includes the report worker and configured data sources.
+
+`reports` holds the sample count, p50, p95 and the count of reads taking at least 500 ms (`slow`) across the last 128 completed report calculations, including exports and cache hits. Timings include queueing and the permission recheck, excluding serialization, network and rendering. Percentiles are null before the first sample. The same duration appears in the `Server-Timing` response header. This process-local buffer resets on restart and contains no URLs, site names or user identifiers.
+
 ## Read a report
+
+Each `sites[]` row includes `origin` with site-wide `requests`, `bots` and `errors` (5xx), or null without log evidence or confirmed coverage. These counters ignore audience filters. The daily `previous.traffic` series is present only for comparable reports. CSV exports include the per-site HTTP counters for log-enabled reports.
 
 The owner issues a token in **Settings → Access → Manage**. Choose **read** for a single website. The following Node 24 example expects the local endpoint and an already supplied environment variable.
 

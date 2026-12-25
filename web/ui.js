@@ -45,8 +45,7 @@ const press=v=>`aria-pressed="${v}"`
 const screens={overview:'Overview',live:'Live traffic',pages:'Pages',sources:'Sources',audience:'Audience',bots:'Bot traffic',goals:'Events & goals',funnel:'Funnels',monitor:'Monitor production',health:'Performance & errors',alerts:'Alerts',costs:'Costs',settings:'Settings'}
 const mark=(id)=>id?`<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><rect width="18" height="18" rx="5" fill="${['','#6c52e4','#126d67','#ae423b'][id]||'#646b77'}"/><path fill="white" d="${id===1?'M4 4h10l-2 3H4zM4 8h7l-2 3H4zM4 12h3v3H4z':id===2?'m3 11 7-8h4l-7 8zm4 4 7-8v5l-3 3z':'M3 13V5h3l3 4 3-4h3v8h-3V9l-3 4-3-4v4Z'}"/></svg>`:icon('layer',18)
 const dims={path:'Entry page',src:'Source',campaign:'Campaign',country:'Country',device:'Device',browser:'Browser'}
-const keys=['visitors','views','goals','rate']
-let account,sites=[],siteList=[],D,L,owner=false,today
+let keys,diagnostics,account,sites=[],siteList=[],D,L,owner=false,today
 const S={site:1,screen:'overview',metric:0,from:0,to:0,compare:true,chart:'line',filters:{},gap:false,paused:false,window:1,deployment:''}
 const DAY=86400000,ordinal=str=>Math.round(Date.parse(str)/DAY)
 const day=n=>new Date(n*DAY),iso=n=>day(n).toISOString().slice(0,10)
@@ -61,7 +60,7 @@ const totalOf=(rows,k)=>rows.reduce((n,r)=>n+(r[k]||0),0)
 const sum=(rows,k)=>rows.some(r=>r[k]!=null)?totalOf(rows,k):null
 const compare=()=>!!(S.compare&&D?.previous)
 const stampTime=ms=>ms?new Date(ms).toLocaleString('en-US',{dateStyle:'medium',timeStyle:'short',timeZone:account.zone}):'Unavailable'
-const value=(v,i)=>v==null?'—':fmt(v)+(i===3?'%':'')
+const value=(v,i)=>v==null?'—':fmt(v)+(i==='rate'||keys[i]==='rate'?'%':'')
 let totals={},prev={},series=[],prevseries=[],days=[],raw=[],incidents=[],choices={},metricNames=[],inboxFilter='all'
 const titledGoal=()=>D?.measurement.goal||'No common goal'
 const missing=d=>dailyOrigin(d).requests==null
@@ -73,11 +72,24 @@ function compute(){
  incidents=D?.monitoring.alerts||[]
  S.ack=new Set(incidents.filter(r=>r.ack).map(r=>r.id))
  if(!D)return
+ keys=['visitors','views','goals','rate']
  totals=D.stats;prev=D.previous?.stats||{}
  S.gap=!D.complete
  series=D.timeline;prevseries=D.previous?.timeline||[]
  days=D.dates.days.map(ordinal);raw=D.traffic
  metricNames=['Est. visitor-days',D.measurement.audience==='logs'?'Document requests':D.measurement.audience==='mixed'?'Views · mixed':'Pageviews','Conversions','Conversion rate']
+ if(D.measurement.audience==='logs'){
+   // Keep site-wide HTTP counters separate from filtered audience metrics.
+   const append=(stats,rows)=>({...stats,requests:sum(rows,'requests'),bots:sum(rows,'bots'),http5xx:sum(rows,'errors')})
+   const joinDays=period=>period.timeline.map((day,i)=>append(day,[period.traffic[i]]))
+   totals=append(totals,raw);series=joinDays(D)
+   if(D.previous){prev=append(prev,D.previous.traffic);prevseries=joinDays(D.previous)}
+   keys=totals.visitors!=null?['visitors','views','requests','http5xx']:
+     totals.views!=null?['requests','views','bots','http5xx']:['requests','http5xx']
+   const names={visitors:'Est. visitor-days',views:'Document requests',bots:'Bot signals',requests:'Total requests',http5xx:'HTTP 5xx'}
+   metricNames=keys.map(k=>names[k])
+ }
+ if(S.metric>=keys.length)S.metric=0
  if(totals[keys[S.metric]]==null&&totals.views!=null&&S.metric===0)S.metric=1
  for(const k of Object.keys(dims))choices[k]=D.groups[k].map(r=>r.label)
 }
@@ -96,17 +108,18 @@ let pending=0,active=false,sessionEpoch=0
 async function api(path,body){
  const started=sessionEpoch
  const r=await fetch(path,{method:body?'POST':'GET',cache:'no-store',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined})
- const payload=r.status===204?null:await r.json()
+ const payload=r.status===204?null:await r.json().catch(()=>null)
  if(started!==sessionEpoch)throw Error('Session changed.')
  if(!r.ok){
   if(r.status===401&&active)login(false,account?.synthetic)
-  throw Error(payload.error||'Unable to load this request.')
+  throw Error(payload?.error||'Request failed (HTTP '+r.status+'). Try again.')
  }
+ if(payload==null&&r.status!==204)throw Error('Unexpected server response. Try again.')
  return payload
 }
 const endpoint=()=>new URLSearchParams({site:S.site||'all',from:iso(S.from),to:iso(S.to),window:S.window,deployment:S.deployment,definition:S.definition||'',...(isReport()?S.filters:{})})
 function login(setup,demo){
- sessionEpoch++;pending++;active=false;D=L=null;siteList=[];sites=[];account=null;owner=false
+ sessionEpoch++;pending++;active=false;D=L=diagnostics=null;siteList=[];sites=[];account=null;owner=false
  dismissPicker()
  if(modal.open)modal.close()
  modal.innerHTML='';reportPicker.innerHTML='';siteMenu.innerHTML='';navMenu.innerHTML='';exportMenu.innerHTML=''
@@ -145,7 +158,8 @@ async function start(){
   for(const site of siteList)sites[site.id]=site.host
   today=ordinal(account.today)
   const to=account.synthetic?today-1:today
-  Object.assign(S,{site:siteList[0]?.id||0,from:to-29,to,screen:'overview',filters:{},metric:0,deployment:'',definition:'',paused:false})
+  const fleet=siteList.length>1&&siteList.every(a=>a.mode==='logs')
+  Object.assign(S,{site:fleet?0:siteList[0]?.id||0,from:to-29,to,screen:'overview',filters:{},metric:0,deployment:'',definition:'',paused:false})
   await refresh()
  }catch(e){showFailure(e)}
 }
@@ -158,9 +172,18 @@ async function refresh(action='',navigate=false,source=action){
  const revision=++pending
  report.setAttribute('aria-busy','true')
  try{
-  if(!siteList.length){D=null;L=null}
+  if(S.screen==='settings'){
+   const [info,health]=await Promise.all([api(pageAPI+'sites'),owner?api(pageAPI+'diagnostics'):null])
+   if(revision!==pending)return
+   setSites(info);diagnostics=health
+  }else if(!siteList.length){D=null;L=null}
+  else if(S.screen==='live'){
+   const live=await api(pageAPI+'live?site='+(S.site||'all'))
+   if(revision!==pending)return
+   L=live
+  }
   else{
-   const [data,live]=await Promise.all([api(pageAPI+'report?'+endpoint()),api(pageAPI+'live?site='+(S.site||'all'))])
+   const [data,live]=await Promise.all([api(pageAPI+'report?'+endpoint()),S.screen==='overview'?api(pageAPI+'live?site='+(S.site||'all')):null])
    if(revision!==pending)return
    D=data;L=live
   }
@@ -168,8 +191,9 @@ async function refresh(action='',navigate=false,source=action){
  }catch(e){if(revision===pending)showFailure(e)}
  finally{if(revision===pending)report.removeAttribute('aria-busy')}
 }
-async function reloadSites(){
- account=await api(pageAPI+'sites')
+async function reloadSites(){setSites(await api(pageAPI+'sites'))}
+function setSites(info){
+ account=info
  siteList=account.sites;sites=['All websites']
  for(const site of siteList)sites[site.id]=site.host
 }
@@ -189,7 +213,10 @@ function filters(){
  if(D.measurement.originSites&&!D.measurement.originComplete&&['overview','monitor','health','bots'].includes(S.screen))warnings.push('Origin counts are partial.')
  if(D.measurement.originSites&&D.measurement.originSites<D.sites.length)warnings.push('Origin data covers '+D.measurement.originSites+' of '+D.sites.length+' sites.')
  if(D.measurement.audience==='mixed')warnings.push('Mixed view sources. Select one website to compare.')
- if(D.measurement.audience==='logs')warnings.push('Log view · successful likely-browser document requests. Browser pageviews unavailable.')
+ if(D.measurement.audience==='logs'){
+   warnings.push('Document requests count successful likely-browser loads where supported. HTTP totals include all requests.')
+   if(activeFilters.length)warnings.push('Audience filters leave HTTP totals and bot signals unchanged.')
+ }
  if(!compare()&&S.compare&&D.complete&&isReport())warnings.push('No complete comparison window.')
  if(isReport()&&selected()?.definitions.length>1){
    const version=D.measurement.definitions[0].version
@@ -211,11 +238,12 @@ const groups=[
 let sorts={}
 let detail={by:'src',geo:'country',mix:'likely'}
 const markArrow=(positive=true)=>`<svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="${positive?'M3 12 12 3M4 3h8v8':'m3 4 9 9m-8 0h8V5'}"/></svg>`
-const diff=(x,y,mode='percent')=>{
+const diff=(x,y,mode='percent',lowerIsBetter=false)=>{
  if(!compare())return ''
  if(x==null||y==null||(!y&&mode==='percent'))return '<span class="diff dim">—</span>'
  const num=mode==='percent'?100*(x-y)/y:x-y,abs=Math.abs(num)
- return `<span class="diff ${num>0?'good':num<0?'bad':'dim'}" aria-label="${num>0?'up':num<0?'down':'unchanged'} ${fmt(abs)}${mode==='percent'?' percent':''}">${num?markArrow(num>0):''}${abs>0&&abs<.05?'&lt;0.1':fmt(abs)}${mode==='percent'?'%':''}</span>`
+ const sign=lowerIsBetter?-num:num
+ return `<span class="diff ${sign>0?'good':sign<0?'bad':'dim'}" aria-label="${num>0?'up':num<0?'down':'unchanged'} ${fmt(abs)}${mode==='percent'?' percent':''}">${num?markArrow(num>0):''}${abs>0&&abs<.05?'&lt;0.1':fmt(abs)}${mode==='percent'?'%':''}</span>`
 }
 function navLink(k){return btn('go:'+k,icon(k,17)+screens[k]+(k==='alerts'?`<span class="end">${incidents.length-S.ack.size} open</span>`:''),'choice',S.screen===k?'aria-current="page"':'')}
 function pickerAttrs(id){
@@ -336,10 +364,10 @@ function primary(){
  const m=S.metric,k=keys[m]
  return `<div class="chartgrid"><section class="panel" aria-label="Traffic trend">
  <div class="cap"><div><div class="attr">${btn('metrics',metricNames[m]+icon('down',15),'labelbtn','aria-haspopup="dialog"')}</div>
- <div class="row headnum"><span class="heroNum">${value(totals[k],m)}</span>${diff(totals[k],prev[k])}</div></div>${chartControls()}</div>
+ <div class="row headnum"><span class="heroNum">${value(totals[k],m)}</span>${diff(totals[k],prev[k],'percent',k==='http5xx')}</div></div>${chartControls()}</div>
  ${S.chart==='table'?table(metricNames[m],['Date',metricNames[m],...(compare()?['Prior date','Previous']:[])],days.map((d,i)=>[btn('day:'+d,stamp(d),'plain'),value(series[i]?.[k],m),...(compare()?[stamp(d-length()),value(prevseries[i]?.[k],m)]:[])])):
  `<figure class="plot"><figcaption class="sr" id="trend-help">${metricNames[m]}, ${range(S.from,S.to)}. Move between days with the arrow keys. Press Enter to inspect. Select the data table for all values.</figcaption><div id="trend" tabindex="0" role="slider" aria-label="Inspect day" aria-describedby="trend-help" aria-valuemin="1" aria-valuemax="${days.length}"></div></figure>`}
- </section><div class="mini" role="group" aria-label="Other metrics">${keys.map((key,i)=>i===m?'':btn('metric:'+i,`<span class="mname">${metricNames[i]}${icon('arrow',13)}</span><span class="row"><span class="num">${value(totals[key],i)}</span>${diff(totals[key],prev[key])}</span>${spark(series.map(v=>v?.[key]),'var(--trace)')}`,'smallmetric',`title="Plot ${metricNames[i]}"`)).join('')}</div></div>`
+ </section><div class="mini" role="group" aria-label="Other metrics">${keys.map((key,i)=>i===m?'':btn('metric:'+i,`<span class="mname">${metricNames[i]}${icon('arrow',13)}</span><span class="row"><span class="num">${value(totals[key],i)}</span>${diff(totals[key],prev[key],'percent',key==='http5xx')}</span>${spark(series.map(v=>v?.[key]),'var(--trace)')}`,'smallmetric',`title="Plot ${metricNames[i]}"`)).join('')}</div></div>`
 }
 function drawChart(){
  const el=$('#trend')
@@ -432,6 +460,7 @@ const sign=n=>n>0?'+'+fmt(n):n<0?'−'+fmt(Math.abs(n)):'0'
 const sectionLink=(label,key)=>`<h2>${btn('go:'+key,label+markArrow(),'titlelink')}</h2>`
 const tabs=(prefix,items,selected)=>`<div class="pills" role="group" aria-label="${prefix==='inbox'?'Alert status':'Breakdown'}">${items.map(([key,name])=>btn(prefix+':'+key,name,'',press(key===selected))).join('')}</div>`
 function ranks(k,title,max=20,slot=''){
+ const goals=D.measurement.audience!=='logs'
  const {field,asc}=sorts[k]||{field:'visits',asc:false}
  const selected=(!compare()&&field==='growth')||(slot&&field==='goals')?'visits':field
  const values=grouped(k).filter(r=>r.visits).sort((a,b)=>(asc?1:-1)*(a[selected]-b[selected])||b.visits-a.visits)
@@ -443,10 +472,10 @@ function ranks(k,title,max=20,slot=''){
   `<span class="share"><span aria-hidden="true" class="track"><i style="width:${r.visits/peak*100}%"></i></span><b>${fmt(r.visits)}</b></span>`,
   ...(!slot?[`<span class="ratio">${percent(r.visits,totalOf(values,'visits'))}</span>`]:[]),
   ...(compare()?[r.base?diff(r.visits,r.base):'<small>New</small>']:[]),
-  ...(slot?[]:[fmt(r.goals)]),
-  percent(r.goals,r.visits)])
+  ...(!goals||slot?[]:[fmt(r.goals)]),
+  ...(goals?[percent(r.goals,r.visits)]:[])])
  const heading=slot==='by'?tabs('by',[['src','Sources'],['path','Pages']],k):slot==='geo'?tabs('geo',[['country','Country'],['device','Device'],['browser','Browser']],k):`<small>${fmt(values.length)} ${values.length===1?'row':'rows'}</small>`
- const titles=[dims[k],sort('visits',D.measurement.breakdownUnit),...(!slot?['Share']:[]),...(compare()?[sort('growth','Change')]:[]),...(!slot?[sort('goals','Goals')]:[]),sort('rate','Goal rate')]
+ const titles=[dims[k],sort('visits',D.measurement.breakdownUnit),...(!slot?['Share']:[]),...(compare()?[sort('growth','Change')]:[]),...(!slot&&goals?[sort('goals','Goals')]:[]),...(goals?[sort('rate','Goal rate')]:[])]
  return `<section class="data-block split" data-section="${slot==='by'?'acquisition':slot==='geo'?'audience':''}" data-heading="${esc(title)}" data-slot="${slot}"><div class="subhead">${slot?sectionLink(title,dest):`<h2>${title}</h2>`}${heading}</div>
  ${table(title,titles,rows,slot?'ranking':'ranking full')}${slot?routeBtn(dest,`View ${values.length>max?'all '+values.length+' ':''}${{src:'sources',path:'pages',device:'devices',country:'countries',browser:'browsers'}[k]} `+icon('arrow',14),'more'):''}</section>`
 }
@@ -467,13 +496,20 @@ function trafficMix(){
  ${Object.keys(S.filters).length?'<small>Includes all audiences on the selected sites.</small>':''}</section>`
 }
 function overview(){
+ if(D.measurement.audience==='logs'){
+  const origin=trafficMix()
+  const summary=totals.views==null?'<p class="dim">These logs provide HTTP counts only. Visitor and document estimates are unavailable.</p>':story()
+  const breakdown=totals.views?'<div class="overgrid">'+ranks(detail.by,'Acquisition',5,'by')+origin+ranks(detail.geo,'Audience',5,'geo')+ranks('path','Entry pages',5)+'</div>':
+    '<div class="duo">'+origin+pairsTable('HTTP 5xx by route',D.routes)+'</div>'
+  return primary()+summary+(S.site===0?portfolio():'')+breakdown
+ }
  return primary()+story()+(S.site===0?portfolio():'')+`<div class="overgrid">${ranks(detail.by,'Acquisition',5,'by')}${trafficMix()}${ranks(detail.geo,'Audience',5,'geo')}${conversion()}</div>`
 }
 function inspectDay(d){
  const item=series[d-S.from],r=dailyOrigin(d),p=D.monitoring.daily[d-S.from]
  openBox('Inspect a day',`<label>Report date<select id="pointdate">${days.map(n=>`<option value="${n}" ${n===d?'selected':''}>${iso(n)}</option>`).join('')}</select></label>
  <div><h3>Origin · all audiences</h3>${row('Requests','All HTTP responses',fmt(r.requests))}${row('Bot signals','Includes monitors',fmt(r.bots))}${row('HTTP 5xx','Server errors',fmt(r.errors))}</div>
- <div><h3>Audience · ${item.complete?'complete':'partial coverage'}</h3>${row(metricNames[1],fmt(item.visitors)+' estimated visitor-days',fmt(item.views))}${row('Conversions',esc(titledGoal()),fmt(item.goals)+' · '+value(item.rate,3))}</div>
+ <div><h3>Audience · ${item.complete?'complete':'partial coverage'}</h3>${row(D.measurement.audience==='logs'?'Document requests':metricNames[1],fmt(item.visitors)+' estimated visitor-days',fmt(item.views))}${D.measurement.audience==='logs'?'':row('Conversions',esc(titledGoal()),fmt(item.goals)+' · '+value(item.rate,'rate'))}</div>
  <div><h3>Monitoring</h3>${row('Availability',fmt(p.checks)+' observed checks',uptimeText(p.uptime))}${row('Response p95','Successful checks',msText(p.p95))}</div>
  ${routeBtn('monitor','Monitor production '+icon('arrow',14),'btn')}`,'inspect')
  $('#pointdate').onchange=e=>inspectDay(+e.target.value)
@@ -485,7 +521,7 @@ function story(){
  if(compare()&&now!=null&&base!=null){
   const diff=now-base
   line=diff?`<b>${fmt(Math.abs(diff))} ${diff>0?'more':'fewer'} ${unit}</b> than the previous period.`:`${fmt(now)} ${unit} in both periods.`
-  if(totals.rate!=null&&prev.rate!=null)line+=` Goal rate moved from ${value(prev.rate,3)} to ${value(totals.rate,3)}.`
+  if(totals.rate!=null&&prev.rate!=null)line+=` Goal rate moved from ${value(prev.rate,'rate')} to ${value(totals.rate,'rate')}.`
  }else if(D.groups.src.length)line=`<b>${esc(D.groups.src[0].label)}</b> led with ${fmt(D.groups.src[0].visits)} ${unit}.`
  return `<div class="story">${icon('traffic',20)}<p>${line}</p>${compare()?btn('drivers','See breakdown '+icon('arrow',14),'plain'):btn('method','Metric guide '+icon('info',14),'plain')}</div>`
 }
@@ -503,6 +539,13 @@ function conversion(){
  return `<section class="data-block" data-section="conversion"><div class="subhead">${sectionLink('Conversion path','funnel')}<small>30 min · ordered</small></div>${content}${routeBtn('goals',esc(titledGoal())+' · goal '+icon('arrow',14),'more')}</section>`
 }
 function portfolio(){
+ if(D.measurement.audience==='logs'){
+  const rows=[...D.sites].sort((a,b)=>(b.origin?.requests??-1)-(a.origin?.requests??-1))
+  return box('Websites','<small>By request volume · all traffic</small>',table('Websites',
+    ['Website','Requests','HTTP 5xx','Bot signals','Documents','Visitor-days · est.'],
+    rows.map(a=>[btn('site:'+a.id,mark(a.id)+esc(a.host),'rowbtn'),fmt(a.origin?.requests),fmt(a.origin?.errors),
+      fmt(a.origin?.bots),fmt(a.views),fmt(a.visitors)])))
+ }
  return box('Websites',btn('sites','Switch site '+icon('switch',14),'plain',pickerAttrs('site-menu')),table('Websites',['Website','Visitor-days · est.','Views','Goals'],D.sites.map(a=>[btn('site:'+a.id,mark(a.id)+esc(a.host),'rowbtn'),fmt(a.visitors),fmt(a.views),fmt(a.goals)])))
 }
 function pairsTable(title,rows,label='Count'){
@@ -535,7 +578,7 @@ function monitor(){
  }).join('')
  const rows=m.comparison
  const list=[['uptime','Availability',uptimeText],['p95','Probe p95',msText],['errors','HTTP 5xx',fmt],['requests','Requests',fmt],
-  ['serverErrorPercent','5xx share',v=>value(v,3)],['exceptions','Browser errors',fmt],['views','Browser views',fmt],['exceptionsPer100Views','Errors / 100 views',fmt]]
+  ['serverErrorPercent','5xx share',v=>value(v,'rate')],['exceptions','Browser errors',fmt],['views','Browser views',fmt],['exceptionsPer100Views','Errors / 100 views',fmt]]
  const impact=rows?table('Deployment impact',['Metric','Before','After','Change'],list.map(([k,label,show])=>{
   const a=rows.before[k],b=rows.after[k]
   return [label,show(a),show(b),a==null||b==null?'—':['uptime','serverErrorPercent'].includes(k)?(b-a).toFixed(3)+' pp':sign(b-a)]
@@ -593,7 +636,7 @@ function goalView(){
   if(!D.funnel.length||!D.funnel[0][1])return blank('No eligible funnel sessions','Select one browser-enabled site with daily visitor estimates and session data.',edit)
   return funnelView(D.funnel.map(r=>r[1]),0)
  }
- return statbar(stat('Conversions',fmt(totals.goals),esc(titledGoal()))+stat('Goal rate',value(totals.rate,3),'Of eligible visits')+stat('Visits',fmt(totals.visits),'30 min inactivity'))+
+ return statbar(stat('Conversions',fmt(totals.goals),esc(titledGoal()))+stat('Goal rate',value(totals.rate,'rate'),'Of eligible visits')+stat('Visits',fmt(totals.visits),'30 min inactivity'))+
  box('Events',edit,D.events.length?table('Event counts',['Event','Occurrences'],D.events.map(([name,n])=>[esc(name),fmt(n)])):pad('<p>No matching events. Server events are counted separately from sessions.</p>'))
 }
 function costs(){
@@ -612,7 +655,8 @@ function body(){
    (D.groups.campaign.some(r=>r.label!=='Untagged')||selected()?.campaigns?.length?ranks('campaign','Campaigns',100):''),
   audience:()=>`<div class="duo">${ranks('country','Countries')}<div class="stack">${ranks('device','Devices')}${ranks('browser','Browsers')}</div></div>`
  }
- if(D&&['overview','pages','sources','audience'].includes(S.screen)&&!totals.views){
+ const httpOverview=S.screen==='overview'&&D?.measurement.audience==='logs'&&totals.requests!=null&&!Object.keys(S.filters).length
+ if(D&&!httpOverview&&['overview','pages','sources','audience'].includes(S.screen)&&!totals.views){
   const filtered=Object.keys(S.filters).length>0
   const setup=owner&&selected()&&!account.synthetic?btn('instructions:'+S.site,'Check setup'):btn('go:settings','Check sources')
   return blank(filtered?'No matching views':'No qualifying views yet',filtered?'Clear filters to see all observed views.':'Check your source and reporting dates. Your setup screen listens for incoming data.',filtered?btn('clear','Clear filters'):setup)+(S.screen==='overview'?trafficMix():'')
@@ -994,10 +1038,28 @@ async function discoverSites(){
   if(loading.isConnected&&modal.open)openBox('Nginx websites',`<p role="alert" class="form-error">${esc(error.message)}</p>${btn('nginx','Try again')}`,'discovery')
  }
 }
+function logState(a){
+ const age=diagnostics?.at-a.collector?.at
+ if(!a.collector)return 'pending'
+ if(a.collector.state==='ok'&&(age>90000||age< -30000))return 'stale'
+ return a.collector.state
+}
+function workspaceHealth(){
+ if(!owner||!diagnostics)return ''
+ const {started,at,ready,failures,lastFailure,reports:r}=diagnostics
+ const logs=siteList.filter(a=>a.nginx||a.collector)
+ const healthy=logs.filter(a=>logState(a)==='ok')
+ const timing=n=>n==null?'—':n<1?'&lt;1 ms':fmt(Math.round(n))+' ms'
+ return box('Web-Stats health',btn('diagnostics','Refresh','plain'),pad(
+  row(ready?'Ready':'Needs attention',logs.length?healthy.length+' of '+logs.length+' log imports current':'Application readiness',stampTime(at))+
+  row('Report time',r.n?'Queue and processing · last '+r.n+' reads · '+r.slow+' at or above 500 ms':'No reports measured since startup',
+    r.n?'p50 '+timing(r.p50)+' · p95 '+timing(r.p95):'—')+
+  row('Web-Stats HTTP 5xx','Since '+stampTime(started)+(lastFailure?' · Last '+stampTime(lastFailure):''),fmt(failures))))
+}
 function settings(){
- const rows=siteList.map(a=>row(esc(a.host),`#${a.id} · ${a.mode} · ${a.privacy} · ${a.latest?'Last event '+stampTime(a.latest):'Waiting for data'}${a.collector?' · Log import '+a.collector.state+(a.collector.rejected?' · '+a.collector.rejected+' rejected':''):''}${a.probe?' · '+(a.probe==='ok'?'Check recorded':'Checks '+a.probe):''}${a.delivery?' · Webhook · '+(a.delivery.pending-a.delivery.failed)+' pending · '+a.delivery.failed+' failed':''}`,
+ const rows=siteList.map(a=>row(esc(a.host),`#${a.id} · ${a.mode} · ${a.privacy} · ${a.latest?'Last event '+stampTime(a.latest):'Waiting for data'}${a.nginx||a.collector?' · Log import '+esc(logState(a))+(a.collector?.rejected?' · '+a.collector.rejected+' rejected':''):''}${a.probe?' · '+(a.probe==='ok'?'Check recorded':'Checks '+a.probe):''}${a.delivery?' · Webhook · '+(a.delivery.pending-a.delivery.failed)+' pending · '+a.delivery.failed+' failed':''}`,
   `<div class="row wrap">${btn('instructions:'+a.id,'Setup')}${owner&&!account.synthetic?btn('coverage:'+a.id,'Coverage','plain'):''}${owner?btn('config:'+a.id,'Configure','plain'):''}</div>`)).join('')
- return `<div class="settings-list stack">${box('Websites',discoverButton()||(owner&&!account.synthetic?btn('add',icon('plus')+'Add website','plain'):''),pad(rows||'<small>No sites configured</small>'))}
+ return `<div class="settings-list stack">${workspaceHealth()}${box('Websites',discoverButton()||(owner&&!account.synthetic?btn('add',icon('plus')+'Add website','plain'):''),pad(rows||'<small>No sites configured</small>'))}
  ${box('Account','',pad(row(esc(account.login),owner?'Owner':'Single-site reader',btn('logout','Sign out'))+
  row('Appearance',dark()?'Dark':'Light',btn('theme','Switch theme'))+
  (owner?row('Access','Manage read-only members and API credentials',btn('access','Manage')):'')))}
@@ -1435,7 +1497,8 @@ function fillNav(action){
  navMenu.setAttribute('aria-label',title)
  navMenu.innerHTML=items.map(navLink).join('')
  if(overview&&!isEmpty()&&D?.stats.views){
-  navMenu.insertAdjacentHTML('beforeend','<hr role="separator">'+overviewLinks.map(([id,label,symbol])=>btn('jump:'+id,icon(symbol,17)+label,'choice')).join(''))
+   const links=overviewLinks.filter(([id])=>id!=='conversion'||D.measurement.audience!=='logs')
+   navMenu.insertAdjacentHTML('beforeend','<hr role="separator">'+links.map(([id,label,symbol])=>btn('jump:'+id,icon(symbol,17)+label,'choice')).join(''))
  }
  for(const b of all('button',navMenu)){
   b.setAttribute('role','menuitem')
@@ -1559,7 +1622,8 @@ if(k==='retry'){await start();return}
    return
   }
   case 'go':S.screen=v;navigate=true;break
-  case 'site':S.site=Number(v);S.definition='';if(S.screen!=='monitor')S.screen='overview';S.filters={};S.deployment='';navigate=true;break
+  case 'site':S.site=Number(v);S.metric=0;S.definition='';if(S.screen!=='monitor')S.screen='overview';S.filters={};S.deployment='';navigate=true;break
+  case 'diagnostics':break
   case 'metric':S.metric=Number(v);focus='metrics';break
   case 'by':case 'geo':detail[k]=v;updateRank(button,k,v,action);return
   case 'mix':detail.mix=v;selectTraffic(v);return

@@ -15,6 +15,7 @@ For a fresh Docker installation use `docker compose run --rm --build setup`. Thi
 | `WS_BIND` | 127.0.0.1 | Use the default on a local host. The container listens on its network interface and publishes to host loopback. |
 | `WS_SOCKET_ACTIVATION` | 0 | On Linux, set 1 to use one socket passed by systemd on file descriptor 3. Startup fails if the manager did not supply it. Leave disabled for TCP and Docker. |
 | `WS_ORIGIN` | http://127.0.0.1:4317 | Exact dashboard origin without path or trailing slash. HTTPS is required beyond loopback. |
+| `WS_FRAME_ORIGIN` | unset | Optional single trusted HTTPS parent for dashboard embedding. Requires HTTPS on Web-Stats. Use a portal on the same site as the dashboard for strict session cookies. No wildcards, paths or trailing slash. All other responses continue to deny framing. |
 | `WS_CONFIG` | unset | Absolute path to the operator's JSON source file. Read at startup. |
 | `WS_LOG_DIR` | `logs` | Directory of dedicated logs. The container uses `/logs`. |
 | `WS_TRUST_PROXY` | 0 | Browser visitor estimates require 1 and a controlled reverse proxy that overwrites X-Real-IP with a valid client address and blocks direct access. Otherwise the browser collector counts observations without visitor identifiers. Log-only estimates use addresses from the dedicated input. |

@@ -217,7 +217,9 @@ export function monitoring(s,sites,dates,now,query){
       comparison={before:range(lo,pivot),after:range(pivot,hi)}
     }
   }
-  return {summary:checkStats(s,ids,start,end),daily:dates.days.map(d=>checkStats(s,ids,cal.midnight(d),cal.midnight(shift(d,1)))),
+  // A workspace without scheduled probes has no availability data in any window.
+  const stats=(a,b)=>checkStats(s,probes.length?ids:[],a,b)
+  return {summary:stats(start,end),daily:dates.days.map(d=>stats(cal.midnight(d),cal.midnight(shift(d,1)))),
     probes,maintenance,history:history.sort((a,b)=>b.started-a.started),alerts,releases:releases.map(r=>({...r,id:key(r)})),release:release?key(release):null,comparison}
 }
 

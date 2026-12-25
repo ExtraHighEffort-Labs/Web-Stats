@@ -23,13 +23,22 @@ const log=[]
 const emit=msg=>{log.push(msg);if(output)writeFileSync(join(output,'browser.json'),JSON.stringify(log,null,2));else console.log(msg)}
 const failures=[]
 const check=(result,name)=>{if(!result)failures.push(name)}
-async function run(ctx,demo){
- const root=join(home,demo?'demo.sqlite':'main.sqlite')
+async function run(ctx,demo,fleet=false){
+ const root=join(home,demo?'demo.sqlite':fleet?'fleet.sqlite':'main.sqlite')
  const opts={demo}
  const store=database(root,opts)
  if(demo)seed(store)
  const readerWorker=reader(root,opts)
  const code=issueSetup(store)
+ if(fleet)for(let site=1;site<=22;site++){
+   const limited=site>20
+   store.add({host:'app'+site+'.example',mode:'logs',privacy:limited?'counts':'daily'})
+   store.set('nginx:'+site,JSON.stringify(['host'+site+'.log',limited?'status':'combined']))
+   store.set('logs:'+site,JSON.stringify({state:'ok',at:Date.now()}))
+   if(site!==20)store.write({site,kind:limited?'request':'document',at:Date.now(),class:limited?'unknown':'likely',
+     visitor:limited?null:'day-'+site,path:'/docs',country:'DE',device:'Desktop',browser:'Firefox',src:'Direct / unknown',
+     status:limited?503:200,dedupe:'one'})
+ }
  const reserve=net.createServer()
  reserve.listen(0,'127.0.0.1');await once(reserve,'listening')
  const {port}=reserve.address();await new Promise(resolve=>reserve.close(resolve))
@@ -114,6 +123,31 @@ async function run(ctx,demo){
    await page.locator('main h1').waitFor()
    await idle()
    await page.waitForTimeout(450)
+   if(fleet){
+     await page.locator('#trend').waitFor()
+     assert.equal(await page.locator('.heroNum').innerText(),'21')
+     assert.equal(await page.locator('#body button[data-act^="site:"]').count(),22)
+     assert.equal(await page.locator('.smallmetric').count(),3)
+     await click('metric:3')
+     assert.equal(await page.locator('.heroNum').innerText(),'2')
+     await audit('fleet');await axe('fleet')
+     await click('site:22');await idle()
+     assert.equal(await page.locator('.heroNum').innerText(),'1')
+     await page.getByText(/HTTP counts only/).waitFor()
+     await click('sites');await clickVisibleItem(button('site:1'));await idle()
+     assert.equal(await button('metrics').innerText(),'Est. visitor-days')
+     let reports=0
+     page.on('request',req=>{if(req.url().includes('/api/v1/report?'))reports++})
+     await click('go:settings');await idle()
+     await page.getByText('Web-Stats health').waitFor()
+     await click('diagnostics');await idle()
+     assert.equal(reports,0)
+     await page.setViewportSize({width:390,height:800})
+     await audit('mobile health');await axe('mobile health')
+     assert.deepEqual(requestIssues,[])
+     emit('PASS fleet start, mixed privacy, count-only metrics, site switch and owner diagnostics')
+     return
+   }
    if(!demo){
      await page.getByText('Connect your first website').waitFor()
      await click('add');await field('host').fill('https://hello.example/')
@@ -404,9 +438,9 @@ try{
  assert(existsSync(binary),'Missing preinstalled browser')
  browser=await driver.launch({headless:true,executablePath:binary,args:engine==='chromium'?['--disable-background-networking','--disable-sync','--no-first-run']:[]})
  emit({engine,version:browser.version()})
- for(const demo of [false,true]){
+ for(const [demo,fleet] of [[false,true],[false,false],[true,false]]){
   const ctx=await browser.newContext({viewport:{width:1366,height:930},colorScheme:'light',reducedMotion:'no-preference'})
-  try{await run(ctx,demo)}finally{await ctx.close()}
+  try{await run(ctx,demo,fleet)}finally{await ctx.close()}
  }
  if(failures.length)throw Error(failures.join(', '))
  emit('PASS')

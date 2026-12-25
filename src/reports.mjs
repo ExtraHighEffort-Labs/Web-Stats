@@ -49,6 +49,14 @@ function period(s,sites,days,filters,details){
   const steps=funnel.map(()=>0)
   const covered=s.db.prepare('SELECT source FROM coverage WHERE site=? AND day=? AND complete=1')
   const query=s.db.prepare('SELECT at,kind,class,name,path,src,country,device,browser,'+audienceId+',status,value,campaign FROM facts WHERE site=? AND at>=? AND at<? ORDER BY at,id')
+  // Most log rows are assets or automated requests. Avoid constructing a named
+  // JS object for each one, and only build session dimensions for eligible rows.
+  query.setReturnArrays(true)
+  const perSite=sites.map(site=>{
+    const binding=s.meta('nginx:'+site.id)
+    return {requestsOnly:site.mode==='logs'&&binding&&['anonymous','status'].includes(JSON.parse(binding)[1]),
+      observed:false,requests:0,bots:0,errors:0}
+  })
   const summary=sites.map(()=>[]),timeline=[],traffic=[]
   let complete=true
   const entries=Object.entries(filters)
@@ -77,32 +85,38 @@ function period(s,sites,days,filters,details){
       const full=sources.includes(primary)
       if(site.mode!=='browser'&&!sources.includes('logs'))logsComplete=false
       if(!full)complete=false
+      const counts=perSite[i]
+      if(sources.includes('logs'))counts.observed=true
       const row=metrics(),people=new Set(),sessions=new Map()
       let seen=false,identityMissing=false
-      for(const fact of query.iterate(site.id,from,until)){
-        const http=fact.kind==='document'||fact.kind==='request'
+      for(const [at,kind,category,name,path,src,country,device,browser,visitor,status,value,campaign] of query.iterate(site.id,from,until)){
+        const http=kind==='document'||kind==='request'
         if(http){
+          const bot=classes.includes(category)
           anyLogs=true
-          sum.requests++
-          sum[fact.class==='likely'?'likely':classes.includes(fact.class)?'bots':'unknown']++
-          if(fact.status>=500)sum.errors++
-          if(fact.kind==='document'&&fact.class==='likely')sum.documents++
+          counts.observed=true
+          counts.requests++;sum.requests++
+          sum[category==='likely'?'likely':bot?'bots':'unknown']++
+          if(bot)counts.bots++
+          if(status>=500){counts.errors++;sum.errors++}
+          if(kind==='document'&&category==='likely')sum.documents++
           if(details){
-            if(classes.includes(fact.class))counter(robots,fact.class+' · '+fact.name)
-            if(fact.status>=500){counter(codes,'HTTP '+fact.status);counter(routes,fact.path)}
-            if(fact.value!==null)vitals.server.push(fact.value)
+            if(bot)counter(robots,category+' · '+name)
+            if(status>=500){counter(codes,'HTTP '+status);counter(routes,path)}
+            if(value!==null)vitals.server.push(value)
           }
         }
-        if(fact.kind==='event'&&fact.class==='server'){
-          if(details&&!entries.length)counter(events,'Server · '+fact.name)
+        if(kind==='event'&&category==='server'){
+          if(details&&!entries.length)counter(events,'Server · '+name)
           continue
         }
         if((primary==='logs')!==http)continue
         seen=true
-        if(fact.class!=='likely')continue
-        const view=fact.kind==='view'||fact.kind==='document'
+        if(category!=='likely')continue
+        const view=kind==='view'||kind==='document'
         if(http&&!view)continue
-        const id=fact.visitor
+        const fact={at,kind,name,path,src,country,device,browser,value,campaign}
+        const id=visitor
         if(!id){identityMissing=true;dayEligible=false}
         let session=id&&sessions.get(id)
         if(session&&fact.at-session.last>=1800000){
@@ -135,9 +149,7 @@ function period(s,sites,days,filters,details){
         }else if(details&&fact.kind==='vital')vitals[fact.name].push(fact.value)
       }
       for(const session of sessions.values())if(session.include)addVisit(session)
-      const binding=s.meta('nginx:'+site.id)
-      const requestsOnly=primary==='logs'&&binding&&['anonymous','status'].includes(JSON.parse(binding)[1])
-      const measured=!requestsOnly&&(seen||full)
+      const measured=!counts.requestsOnly&&(seen||full)
       if(site.privacy==='daily'&&identityMissing)identityGaps.push({site:site.id,day})
       row.visitors=site.privacy==='daily'&&!identityMissing?people.size:null
       if(site.privacy!=='daily'||identityMissing)row.visits=null
@@ -167,7 +179,11 @@ function period(s,sites,days,filters,details){
     goals:eligible&&compatible?r.goals:null,rate:eligible&&compatible?rate(r.goals,r.visits):null,
     visits:eligible?r.visits:r.views})).sort((a,b)=>b.visits-a.visits)]))
   return {stats,eligible,identityGaps,complete:complete&&sites.length>0,timeline,traffic,
-    sites:sites.map((site,i)=>({id:site.id,host:site.host,...combine(summary[i].filter(x=>x.views!=null)),complete:summary[i].every(x=>x.complete)})),
+    sites:sites.map((site,i)=>{
+      const {observed,requests,bots,errors}=perSite[i]
+      return {id:site.id,host:site.host,...combine(summary[i].filter(x=>x.views!=null)),complete:summary[i].every(x=>x.complete),
+        origin:observed?{requests,bots,errors}:null}
+    }),
     groups,events:pairs(events),funnel:eligible?funnel.map((name,i)=>[name,stats.views===null?null:steps[i]]):[],
     measures,exceptions:pairs(exceptions),bots:pairs(robots),codes:pairs(codes),routes:pairs(routes)}
 }
@@ -204,7 +220,7 @@ export function report(s,scope,query={},now=Date.now()){
         definitions,appliedFilters:filters,originComplete:current.traffic.every(d=>d.complete),originSites:sites.filter(x=>x.mode!=='browser').length,
         browserSites:sites.filter(x=>x.mode!=='logs').length,
         goal:sites.every(x=>x.goal===sites[0].goal)?sites[0].goal:null},
-      ...current,previous:comparable?{stats:previous.stats,timeline:previous.timeline,groups:previous.groups}:null,
+      ...current,previous:comparable?{stats:previous.stats,timeline:previous.timeline,groups:previous.groups,traffic:previous.traffic}:null,
       monitoring:monitoring(s,sites,dates,now,query),cost}
   },true)
 }
@@ -236,6 +252,10 @@ export function csv(data){
   for(const [dim,items] of Object.entries(data.groups))for(const r of items)rows.push([dim,r.label,r.visits,r.views,r.goals,r.rate])
   rows.push(['day','origin requests','likely browser','bot signals','unknown','5xx','coverage'])
   for(const r of data.traffic)rows.push([r.day,r.requests,r.likely,r.bots,r.unknown,r.errors,r.complete?'Complete':'Partial'])
+  if(data.measurement.originSites){
+    rows.push(['site','origin requests','bot signals','5xx','views','estimated visitor-days'])
+    for(const r of data.sites)rows.push([r.host,r.origin?.requests,r.origin?.bots,r.origin?.errors,r.views,r.visitors])
+  }
   for(const k of ['events','funnel','exceptions','bots','codes','routes'])for(const [label,v] of data[k])rows.push([k,label,v])
   rows.push(['day','successful check p95 ms','observed','scheduled','availability percent','failed','maintenance exclusions'])
   data.monitoring.daily.forEach((r,i)=>rows.push([data.dates.days[i],r.p95,r.checks,r.scheduled,r.uptime,r.failed,r.excluded]))

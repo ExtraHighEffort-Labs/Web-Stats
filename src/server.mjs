@@ -1,7 +1,7 @@
 import http from 'node:http'
 import {readFileSync} from 'node:fs'
 import {isIP} from 'node:net'
-import {hash,mac,token,passwordKey,same,requireThat,Problem,integer,dayString,timestamp,DAY} from './core.mjs'
+import {hash,mac,token,passwordKey,same,requireThat,Problem,integer,dayString,timestamp,DAY,percentile} from './core.mjs'
 import {transaction} from './store.mjs'
 import {eventFact} from './collect.mjs'
 import {listSites,live,report,csv} from './reports.mjs'
@@ -112,11 +112,19 @@ export function rateLimits(now,capacity=10000){
   return {allow,sweep}
 }
 
-export function httpService(s,{origin,now=Date.now,proxy=false,geo=false,sources=[],catalog,readReport,ready=()=>true}={}){
+export function httpService(s,{origin,frameOrigin,now=Date.now,proxy=false,geo=false,sources=[],catalog,readReport,ready=()=>true}={}){
   const base=new URL(origin)
   requireThat(base.origin===origin&&['http:','https:'].includes(base.protocol),'Configure an exact origin without a trailing slash.')
   requireThat(base.protocol==='https:'||['localhost','127.0.0.1','[::1]'].includes(base.hostname),'Use HTTPS outside loopback.')
   const tls=base.protocol==='https:'
+  if(frameOrigin!==undefined){
+    requireThat(tls&&/^https:\/\/[a-z0-9.-]+(?::[0-9]+)?$/.test(frameOrigin)&&URL.canParse(frameOrigin)&&
+      new URL(frameOrigin).origin===frameOrigin,'Use one exact HTTPS embedding origin and serve over HTTPS.')
+  }
+  const policy="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors "
+  // Bounded process-local observations. No request contents or identifiers.
+  const started=now(),durations=[]
+  let failures=0,lastFailure=null
   const db=s.db
   const cookie=(key,max)=>'ws_session='+key+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+max+(tls?'; Secure':'')
   const {allow,sweep}=rateLimits(now)
@@ -139,7 +147,7 @@ export function httpService(s,{origin,now=Date.now,proxy=false,geo=false,sources
     res.setHeader('X-Frame-Options','DENY')
     res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()')
     res.setHeader('Cross-Origin-Opener-Policy','same-origin')
-    res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+    res.setHeader('Content-Security-Policy',policy+"'none'")
     requireThat(req.headers.host===base.host&&!req.url.startsWith('//')&&req.url.length<=4096,'Invalid host or URL',400)
     const url=new URL(req.url,origin)
     requireThat(url.origin===origin)
@@ -147,6 +155,10 @@ export function httpService(s,{origin,now=Date.now,proxy=false,geo=false,sources
     const post=req.method==='POST',get=req.method==='GET'||req.method==='HEAD'
     if(get&&Object.hasOwn(assets,path)){
       const [file,type]=assets[path]
+      if(path==='/'&&frameOrigin){
+        res.removeHeader('X-Frame-Options')
+        res.setHeader('Content-Security-Policy',policy+frameOrigin)
+      }
       if(path==='/tracker.js'){res.setHeader('Access-Control-Allow-Origin','*');res.setHeader('Cross-Origin-Resource-Policy','cross-origin')}
       return send(200,publicFile(file),type)
     }
@@ -211,6 +223,11 @@ export function httpService(s,{origin,now=Date.now,proxy=false,geo=false,sources
     }
     if(get){
       requireThat(auth.role!=='ingest','Write-only credential',403)
+      if(path==='/api/v1/diagnostics'){
+        requireThat(owner,'Owner only',403)
+        return ok({started,at:current,ready:ready(current),failures,lastFailure,
+          reports:{n:durations.length,p50:percentile(durations,.5),p95:percentile(durations,.95),slow:durations.filter(ms=>ms>=500).length}})
+      }
       if(path==='/api/v1/sites')return ok({sites:listSites(s,auth.site),nginx:!!catalog&&owner&&!s.demo,browserAddress:proxy||s.demo,role:auth.role,login:auth.login,zone:s.cal.zone,today:s.cal.day(current),synthetic:s.demo})
       if(path==='/api/v1/nginx'){
         requireThat(owner&&!s.demo,'Owner only outside the demo',403)
@@ -235,9 +252,14 @@ export function httpService(s,{origin,now=Date.now,proxy=false,geo=false,sources
       if(path==='/api/v1/live')return ok(live(s,auth.site,query.site,current))
       if(path==='/api/v1/report'||path==='/api/v1/export'){
         allow('report',auth.digest||req.headers.authorization,120,60000)
+        const before=performance.now()
         const result=readReport?await readReport(auth.site,query,current):report(s,auth.site,query,current)
         // Access may have been revoked while the report waited in the worker queue.
         authenticate(s,req,now())
+        const duration=performance.now()-before
+        res.setHeader('Server-Timing','report;dur='+duration.toFixed(2))
+        if(durations.length===128)durations.shift()
+        durations.push(duration)
         if(path.endsWith('/export')){
           const format=query.format||'json'
           requireThat(['json','csv'].includes(format))
@@ -321,6 +343,9 @@ export function httpService(s,{origin,now=Date.now,proxy=false,geo=false,sources
     return send(204)
   }
   const server=http.createServer({requestTimeout:15000,headersTimeout:8000,maxHeaderSize:16384},(req,res)=>{
+    res.once('finish',()=>{
+      if(res.statusCode>=500){failures++;lastFailure=now()}
+    })
     handle(req,res).catch(error=>{
       if(res.headersSent)return res.destroy()
       const known=error instanceof Problem
