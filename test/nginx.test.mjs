@@ -133,6 +133,8 @@ test('collector can read only the supplied descriptor set with no log directory 
  try{
   const files=new Map([['shop.log',fd]])
   assert.equal((await collectNginx(s,cfg,'/inaccessible',now,files)).ready,1)
+  await collectNginx(s,cfg,'/different-release',now,files)
+  assert.equal(s.db.prepare('SELECT count(*) n FROM inputs').get().n,1)
   assert.equal(JSON.parse(s.meta('logs:2')).state,'unavailable')
   assert.equal(s.db.prepare('SELECT count(*) n FROM facts WHERE site=1').get().n,1)
  }finally{closeSync(fd)}
@@ -155,7 +157,7 @@ test('Nginx missing request fields count only genuine HTTP errors and recover ol
  const site=s.site(1)
  const raw=line.replace('GET /docs?private=marker HTTP/1.1','- - -').replace('200 123','400 0')
  const extended='- - - 400 0 0.000 req 2026-11-30T14:40:01+00:00 192.0.2.1 "Mozilla/5.0 Firefox/122"'
- for(const [input,format] of [[raw.trim(),'combined'],[extended,'extended']]){
+ for(const [input,format] of [[raw.trim(),'combined'],[raw.trim().replace('- - -"', '-  -"'),'combined'],[extended,'extended']]){
    const fact=logFact(s,site,input,now,format)
    assert.equal(fact.class,'unknown')
    assert.equal(fact.kind,'request')

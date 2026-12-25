@@ -3,6 +3,7 @@ import {createGunzip} from 'node:zlib'
 import {open} from 'node:fs/promises'
 import {constants,createReadStream,fstatSync} from 'node:fs'
 import {createHash} from 'node:crypto'
+import {basename} from 'node:path'
 import {mac,requireThat,timestamp,DAY} from './core.mjs'
 import {transaction} from './store.mjs'
 
@@ -85,7 +86,7 @@ const anonymousLog=/^(\S+) "[A-Z]+ (\/[^"]*) HTTP\/[\d.]+" (\d{3}) (?:\d+|-) rid
 const statusLog=/^(\S+) (\d{3}) ([\d.]+)$/
 // A rejected request may have no parsed method, URI or protocol. Only an explicit
 // Nginx placeholder with a real HTTP error is countable. It has no audience signal.
-const missingRequest=/^(\S+) \S+ \S+ \[([^\]]{1,50})\] "-(?: (?:-|\/other) -)?" ([45]\d\d) (?:\d+|-) "[^"]*" "[^"]*"(?: rt=(\d+(?:\.\d+)?|-))?(?: cc=(?:[A-Z]{2}|-))?$/
+const missingRequest=/^(\S+) \S+ \S+ \[([^\]]{1,50})\] "-(?: (?:-|\/other)? -)?" ([45]\d\d) (?:\d+|-) "[^"]*" "[^"]*"(?: rt=(\d+(?:\.\d+)?|-))?(?: cc=(?:[A-Z]{2}|-))?$/
 const missingExtended=/^- - - ([45]\d\d) (?:\d+|-) ([\d.]+) \S+ (\S+) (\S+) "[^"]*"$/
 export function logFact(s,site,line,now=Date.now(),format='combined'){
   let ip='',ts,method,path='/',code,ref,ua,rt,country
@@ -151,7 +152,8 @@ export function eventFact(s,site,data,context,now=Date.now()){
 export async function importLog(s,id,path,{now=Date.now(),refresh=false,format='combined',fd}={}){
   const site=s.site(id)
   requireThat(site.mode!=='browser','This site accepts browser data only')
-  const file=mac(s.secret,String(path)),gzip=path.endsWith('.gz')
+  // A named descriptor is independent of the versioned install directory.
+  const file=mac(s.secret,fd===undefined?String(path):'nginx-fd:'+basename(path)),gzip=path.endsWith('.gz')
   const stats={inserted:0,duplicates:0,expired:0,rejected:0,pending:0}
   const {db}=s
   // An isolated collector may inherit only operator-approved, read-only file descriptors.
@@ -177,7 +179,7 @@ export async function importLog(s,id,path,{now=Date.now(),refresh=false,format='
         for(const day of changed)invalidate.run(id,day)
         // Remember multiplicity at the last second, including across append boundaries.
         db.prepare('INSERT OR REPLACE INTO inputs(site,file,offset,anchor,rejected,updated,tail) VALUES(?,?,?,?,?,?,?)')
-          .run(id,file,offset,saved,stats.rejected,now,JSON.stringify([lastStamp,[...occurrences],2]))
+          .run(id,file,offset,saved,stats.rejected,now,JSON.stringify([lastStamp,[...occurrences],3]))
       })
       batch=[]
     }
@@ -199,7 +201,7 @@ export async function importLog(s,id,path,{now=Date.now(),refresh=false,format='
     // Retry previously rejected input once after the parser upgrade. Existing
     // observations use the same dedupe key and remain unchanged.
     const tail=checkpoint?.tail&&JSON.parse(checkpoint.tail)
-    const useCheckpoint=!refresh&&tail&&checkpoint.offset>0&&(!checkpoint.rejected||tail[2]===2)
+    const useCheckpoint=!refresh&&tail&&checkpoint.offset>0&&(!checkpoint.rejected||tail[2]===3)
     let prefix=useCheckpoint?checkpoint.offset:0,carry=Buffer.alloc(0)
     let matched=!prefix,read=0
     const options={start:0,end:start.size-1,autoClose:false}
