@@ -15,7 +15,7 @@ export function setRules(s,id,data){
   requireThat(Number.isFinite(threshold)&&threshold>0&&threshold<=100,'Invalid error threshold')
   s.db.prepare('INSERT OR REPLACE INTO rules VALUES(?,?,?,?,?)').run(id,fail,recover,slow,threshold)
 }
-function signal(db,id,kind,start,at,opened,detail){
+export function signal(db,id,kind,start,at,opened,detail){
   const current=db.prepare('SELECT id FROM incidents WHERE site=? AND kind=? AND recovered IS NULL').get(id,kind)
   if(!!current===opened)return
   const key=opened?db.prepare('INSERT INTO incidents(site,kind,started,opened,detail) VALUES(?,?,?,?,?)').run(id,kind,start,at,detail).lastInsertRowid:current.id

@@ -1,6 +1,7 @@
 import {dateRange,rate,percentile,total,shift,requireThat} from './core.mjs'
 import {monitoring,rules} from './monitor.mjs'
 import {costsFor} from './costs.mjs'
+import {key,externalStatus,coverageProgress} from './insights.mjs'
 import {transaction} from './store.mjs'
 
 // Older browser rows do not prove that the address came from a trusted proxy.
@@ -47,9 +48,37 @@ export function listSites(s,scope,browserHosts=[]){
       rules:rules(s,site.id),collector:logs?JSON.parse(logs):null,probe:s.meta('probe:'+site.id)??null}
   })
 }
-function period(s,sites,days,filters,details){
+function category(path){
+  const head=path?.split('/')[1]
+  if(path==='/')return 'Home'
+  if(!head)return 'Unclassified'
+  if(['api','status','health'].includes(head))return 'API & status'
+  if(['app','overview','settings','reports','dashboard','tools','teams','projects'].includes(head))return 'Application'
+  if(['login','register','sign-in','signup','welcome'].includes(head))return 'Access'
+  if(['contact','contact-us','booking','book','quote','demo','download'].includes(head))return 'Contact & intent'
+  if(['pricing','features','plans','products','services','inventory','shop','offers','vehicles','cart','models'].includes(head))return 'Products & services'
+  return 'Content'
+}
+function period(s,sites,days,filters,details,investigate=false){
   const group=Object.fromEntries(dimensions.map(k=>[k,new Map()]))
   const events=new Map(),exceptions=new Map(),robots=new Map(),codes=new Map(),routes=new Map()
+  const problems=new Map(),times=new Map(),sections=new Map()
+  function section(path){
+    const name=category(path)
+    if(!sections.has(name))sections.set(name,{name,requests:0,views:0,errors:0})
+    return sections.get(name)
+  }
+  function timing(site,metric,path,client,value){
+    const label=[site,metric,path,client].join('|')
+    if(!times.has(label))times.set(label,{site,metric,path,client,values:[]})
+    times.get(label).values.push(value)
+  }
+  function problem(site,type,path,client,at){
+    const label=[site,type,path,client].join('|')
+    if(!problems.has(label))problems.set(label,{site,type,path,client,n:0,first:at})
+    const p=problems.get(label)
+    p.n++;p.last=at
+  }
   const vitals={LCP:[],INP:[],CLS:[],server:[]}
   const optedIn=sites.every(site=>site.privacy==='daily')
   let eligible=optedIn
@@ -65,7 +94,7 @@ function period(s,sites,days,filters,details){
   const perSite=sites.map(site=>{
     const binding=s.meta('nginx:'+site.id)
     return {requestsOnly:site.mode==='logs'&&binding&&['anonymous','status'].includes(JSON.parse(binding)[1]),
-      observed:false,requests:0,bots:0,errors:0}
+      observed:false,requests:0,bots:0,errors:0,success:0}
   })
   const summary=sites.map(()=>[]),timeline=[],traffic=[]
   let complete=true
@@ -106,6 +135,7 @@ function period(s,sites,days,filters,details){
           anyLogs=true
           counts.observed=true
           counts.requests++;sum.requests++
+          if(status>=200&&status<300)counts.success++
           sum[category==='likely'?'likely':bot?'bots':'unknown']++
           if(bot)counts.bots++
           if(status>=500){counts.errors++;sum.errors++}
@@ -114,6 +144,12 @@ function period(s,sites,days,filters,details){
             if(bot)counter(robots,category+' · '+name)
             if(status>=500){counter(codes,'HTTP '+status);counter(routes,path)}
             if(value!==null)vitals.server.push(value)
+            if(investigate){
+              const part=section(path)
+              part.requests++
+              if(status>=500){part.errors++;problem(site.id,'HTTP '+status,path,category,at)}
+              if(value!==null)timing(site.id,'server',path,'Origin',value)
+            }
           }
         }
         if(kind==='event'&&category==='server'){
@@ -144,6 +180,7 @@ function period(s,sites,days,filters,details){
         if(session?!session.include:entries.length&&(id||!matches(fact)))continue
         if(view){
           row.views++
+          if(investigate)section(path).views++
           session.views++
           if(id)people.add(id)
           else addVisit(session)
@@ -155,8 +192,12 @@ function period(s,sites,days,filters,details){
           }
         }else if(fact.kind==='error'){
           row.errors++
+          if(investigate)problem(site.id,name,path,browser+' · '+device,at)
           if(details)counter(exceptions,fact.name+' · '+fact.path)
-        }else if(details&&fact.kind==='vital')vitals[fact.name].push(fact.value)
+        }else if(details&&fact.kind==='vital'){
+          vitals[fact.name].push(fact.value)
+          if(investigate)timing(site.id,name,path,browser+' · '+device,value)
+        }
       }
       for(const session of sessions.values())if(session.include)addVisit(session)
       const measured=!counts.requestsOnly&&(seen||full)
@@ -190,11 +231,15 @@ function period(s,sites,days,filters,details){
     visits:eligible?r.visits:r.views})).sort((a,b)=>b.visits-a.visits)]))
   return {stats,eligible,identityGaps,complete:complete&&sites.length>0,timeline,traffic,
     sites:sites.map((site,i)=>{
-      const {observed,requests,bots,errors}=perSite[i]
+      const {observed,requests,bots,errors,success}=perSite[i]
       return {id:site.id,host:site.host,...combine(summary[i].filter(x=>x.views!=null)),complete:summary[i].every(x=>x.complete),
-        origin:observed?{requests,bots,errors}:null}
+        origin:observed?{requests,bots,errors}:null,successfulRequests:observed?success:null}
     }),
     groups,events:pairs(events),funnel:eligible?funnel.map((name,i)=>[name,stats.views===null?null:steps[i]]):[],
+    sections:[...sections.values()].sort((a,b)=>b.views-a.views||b.requests-a.requests),
+    problems:[...problems.values()].sort((a,b)=>b.n-a.n||b.last-a.last).slice(0,50),
+    attribution:Object.keys(vitals).flatMap(metric=>[...times.values()].filter(x=>x.metric===metric)
+      .sort((a,b)=>b.values.length-a.values.length).slice(0,12).map(({values,...x})=>({...x,n:values.length,value:percentile(values,metric==='server'?.95:.75)}))),
     measures,exceptions:pairs(exceptions),bots:pairs(robots),codes:pairs(codes),routes:pairs(routes)}
 }
 export function report(s,scope,query={},now=Date.now()){
@@ -217,14 +262,21 @@ export function report(s,scope,query={},now=Date.now()){
       site.funnel=rule.funnel
       return {site:site.id,...rule}
     })
-    const current=period(s,sites,dates.days,filters,true)
+    const current=period(s,sites,dates.days,filters,true,true)
     const hasLogs=sites.some(x=>x.mode==='logs')
     const mode=hasLogs?sites.every(x=>x.mode==='logs')?'logs':'mixed':'browser'
     const eligible=current.eligible
     const previous=current.complete&&mode!=='mixed'?period(s,sites,dates.days.map(d=>shift(d,-dates.n)),filters,true):null
     const comparable=!!previous?.complete&&eligible===previous.eligible
-    const cost=costsFor(s,sites,dates.from,dates.to,current.complete&&mode!=='mixed'&&!Object.keys(filters).length?current.stats.visitors:null)
-    return {schema:1,generatedAt:now,synthetic:s.demo,zone:s.cal.zone,dates,site:sites.length===1?sites[0].id:'all',
+    const cost=costsFor(s,sites,dates.from,dates.to,current.complete&&mode!=='mixed'&&!Object.keys(filters).length?current.stats.visitors:null,
+      sites.length===1&&definitions[0].created<=s.cal.midnight(dates.from)?current.stats.goals:null)
+    const automation=sites.map(site=>{
+      const id=site.id
+      const weeks=s.db.prepare("SELECT v FROM meta WHERE k GLOB ? ORDER BY k DESC LIMIT 12").all(key(id,'week:*')).map(r=>JSON.parse(r.v))
+      return {id,weeks,coverage:coverageProgress(s,site,now),build:!!s.meta(key(id,'release')),
+        sync:JSON.parse(s.meta(key(id,'cost'))||'null'),external:externalStatus(s,id,now)}
+    })
+    return {schema:1,automation,geolocation:"Approximate country · IP Geolocation by DB-IP https://db-ip.com/ · CC BY 4.0",generatedAt:now,synthetic:s.demo,zone:s.cal.zone,dates,site:sites.length===1?sites[0].id:'all',
       measurement:{classifier:'ua-1',audience:mode,visitors:eligible?'estimated visitor-days':'unavailable',
         breakdownUnit:eligible?'Visits':'Views',complete:current.complete,comparable,filters:Object.keys(filters).length,
         definitions,appliedFilters:filters,originComplete:current.traffic.every(d=>d.complete),originSites:sites.filter(x=>x.mode!=='browser').length,
@@ -233,6 +285,23 @@ export function report(s,scope,query={},now=Date.now()){
       ...current,previous:comparable?{stats:previous.stats,timeline:previous.timeline,groups:previous.groups,traffic:previous.traffic}:null,
       monitoring:monitoring(s,sites,dates,now,query),cost}
   },true)
+}
+// Weekly snapshots deliberately exclude arrival times, visitor IDs and URLs.
+export function weeklyReports(s,sites,now){
+  const today=s.cal.day(now)
+  if(now-s.cal.midnight(today)<3600000)return
+  const monday=shift(today,-((new Date(today).getUTCDay()+6)%7))
+  const from=shift(monday,-7),to=shift(monday,-1)
+  if(s.cal.midnight(from)<now-s.retention*86400000)return
+  for(const site of sites){
+    const k=key(site.id,'week:'+from)
+    if(s.meta(k)||site.created>=s.cal.midnight(monday))continue
+    const r=report(s,site.id,{from,to},now)
+    if(r.stats.views==null&&!r.monitoring.summary.checks&&!r.sites[0].origin)continue
+    const {checks,scheduled,failed,uptime,p95}=r.monitoring.summary
+    s.set(k,JSON.stringify({from,to,at:now,complete:r.complete,originComplete:r.measurement.originComplete,
+      goal:r.measurement.goal,...r.stats,serverErrors:r.sites[0].origin?.errors??null,checks,scheduled,failed,uptime,p95}))
+  }
 }
 export function live(s,scope,requested,now=Date.now(),audience){
   const sites=audienceSites(s,scope,requested,audience)
@@ -276,6 +345,11 @@ export function csv(data){
     for(const [period,metrics]of Object.entries(data.monitoring.comparison))for(const [k,v]of Object.entries(metrics))rows.push([period,k,v])
   }
   for(const [k,v]of Object.entries(data.measures))rows.push([k,'samples',v.n,'percentile',v.value])
+  rows.push(['site','issue','route','client or class','count','first ms','last ms'])
+  for(const x of data.problems)rows.push([x.site,x.type,x.path,x.client,x.n,x.first,x.last])
+  rows.push(['site','metric','route','client','samples','p75 (origin p95)'])
+  for(const x of data.attribution)rows.push([x.site,x.metric,x.path,x.client,x.n,x.value])
+  rows.push(['geolocation',data.geolocation])
   for(const [k,v] of Object.entries(data.cost))rows.push(['cost',k,v])
   return rows.map(row=>row.map(v=>'"'+String(v??'Unavailable').replace(/^[\x00-\x20]*[=+@-]/,"'$&").replaceAll('"','""')+'"').join(',')).join('\r\n')+'\r\n'
 }

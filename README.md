@@ -1,10 +1,14 @@
 # Web-Stats
 
-**ExtraHighEffort Labs · EffortKit 05 · 0.1.0-rc.7 · Unreleased source**
+**ExtraHighEffort Labs · EffortKit 05 · 0.1.0-rc.8 · Unreleased source**
 
 See how a traffic change affected your websites. Follow a day from browser activity to the requests that reached your server, then check errors, conversions and deployment timing. Web-Stats runs on your own host. It does not require a hosted account.
 
 ![Overview of a synthetic website](docs/images/overview.png)
+
+## Production insights
+
+Open **Settings → Configure** to group safe route families or enable named actions. Refresh the tracking tag when you change the browser policy. The **Pages** and **Performance & errors** screens connect normalized paths to counts, latency, Core Web Vitals and grouped failures. **Monitor production** shows independent checks, daily verification, build changes and weekly snapshots when configured. The [automation guide](docs/OPERATIONS.md#automation) covers each input, including offline country lookup and local CostWire sync.
 
 ## Install with Docker
 
@@ -69,7 +73,7 @@ Use the same data directory for setup and startup. Open [the dashboard](http://1
 The current development tree requires a source build. When a verified Linux x86-64 archive is available for this version, place it beside the extracted `web-stats` folder. From that folder, load the image and use the image override.
 
 ```sh
-docker load --input ../web-stats-0.1.0-rc.7-linux-amd64.tar.gz
+docker load --input ../web-stats-0.1.0-rc.8-linux-amd64.tar.gz
 docker compose -f compose.yaml -f compose.image.yaml run --rm --pull never setup
 ```
 

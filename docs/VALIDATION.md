@@ -1,5 +1,13 @@
 # Release verification
 
+## 0.1.0-rc.8 · 26 December 2026 UTC
+
+- A disposable Ubuntu environment with Node 24.22.3 passed 61 tests and the install, account, import, replay, upgrade, restore, password reset and report equivalence drill. Synthetic fixtures covered a full day, failed slots, manual holds, a DST transition, invalid observer batches and revised allocations.
+- Isolated Chromium 159.0.8154.6, WebKit 27.2 and Firefox 159.0 passed the navigation, export and mobile exercises. The 17 automated axe checks per engine included daily verification, error investigation and route categories. Physical devices, Safari and human screen reader assessment remain separate checks.
+- Compose 2.40.3 exercised a new owner, an existing owner, a schema 3 upgrade, restricted containers, proxy cookies, backup, recovery to a clean volume, old session rejection and original-volume restart. The AMD64 image archive reloaded under the same image ID. An npm audit and Trivy 0.77.0 with a freshly downloaded database reported no known findings in the packages they detected. Trivy could not confirm Alpine 3.25 lifecycle status. Recheck before release.
+- On the synthetic six-day workload, five reports over one million facts took 1,559, 1,531, 1,435, 1,421 and 1,446 ms. Cold import took 32,194 ms and replay took 277 ms. On a separate 100,000-view loopback workload, 30 reads had a p95 of 129 ms and 60 writes a p95 of 4 ms. These are local results on an AMD Ryzen 7 7800X3D under WSL2. They are not production capacity guarantees.
+- Public distribution remains gated on release authorization, verification of the public security reporting channel, trusted signing fingerprint distribution and manual accessibility review. No public repository settings are required for private evaluation.
+
 ## Nginx discovery in 0.1.0-rc.4
 
 All 45 Node tests passed on Windows and Linux with synthetic inputs. An isolated Ubuntu instance used Nginx, a private systemd socket and a separate importer with read-only file descriptors. It exercised direct and inherited access logs, anonymous request timing, a staging exclusion, redirect filtering, rotation, replay, service readiness and a separate installation and recovery drill. The browser suite passed in Chromium, WebKit and Firefox with a reverse proxy prefix. It covered owner selection, the mixed-selection checkbox, counts-only fallback and a narrow layout. The discovery dialog had no reported axe-core violations on those three runs.

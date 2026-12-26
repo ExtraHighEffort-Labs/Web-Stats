@@ -136,6 +136,7 @@ export function eraseSite(s,id,expectedHost){
     const site=s.site(integer(id,1,10000000))
     requireThat(site.host===expectedHost,'Supply the exact site ID and hostname to confirm erasure.')
     s.db.prepare('DELETE FROM sites WHERE id=?').run(id)
+    s.db.prepare("DELETE FROM meta WHERE k GLOB ?").run('insight:'+id+':*')
     s.db.prepare('DELETE FROM meta WHERE k IN (?,?,?,?,?)').run('logs:'+id,'probe:'+id,'uiProbe:'+id,'probeSlot:'+id,'nginx:'+id)
   })
   s.db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
@@ -150,6 +151,8 @@ export function cleanup(s,now=Date.now()){
     db.prepare('DELETE FROM maintenance WHERE end<?').run(cut)
     db.prepare('DELETE FROM coverage WHERE day<=?').run(cal.day(cut))
     db.prepare('DELETE FROM costs WHERE end<?').run(cal.day(cut))
+    db.prepare("DELETE FROM meta WHERE k GLOB 'insight:*:week:*' AND substr(k,-10)<=?").run(cal.day(cut))
+    db.prepare("DELETE FROM meta WHERE k GLOB 'insight:*:slots:*' AND substr(k,-10)<?").run(cal.day(now-2*DAY))
     db.prepare('DELETE FROM inputs WHERE updated<?').run(cut)
   })
 }
@@ -179,7 +182,7 @@ async function copyDatabase(source,dest,recover){
       db.exec('PRAGMA trusted_schema=OFF;PRAGMA secure_delete=ON;PRAGMA journal_mode=DELETE')
       if(recover)transaction(db,()=>{
         // Credentials in a snapshot may already have been revoked. Bootstrap a fresh owner locally.
-        db.exec("DELETE FROM sessions;DELETE FROM tokens;DELETE FROM users;DELETE FROM meta WHERE k IN ('setup','setupExpires','sink','noticeStart')")
+        db.exec("DELETE FROM sessions;DELETE FROM tokens;DELETE FROM users;DELETE FROM meta WHERE k IN ('setup','setupExpires','sink','noticeStart','observerHash') OR k GLOB 'insight:*:external' OR k GLOB 'insight:*:slots:*' OR k GLOB 'insight:*:release'")
         // Restoring a snapshot must never re-authorize outbound traffic.
         db.exec("DELETE FROM meta WHERE k GLOB 'uiProbe:*' OR k GLOB 'probe:*' OR k GLOB 'probeSlot:*' OR k GLOB 'logs:*' OR k GLOB 'nginx:*'")
         if(proof.version>=4)db.exec('DELETE FROM notices')

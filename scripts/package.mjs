@@ -6,6 +6,8 @@ import assert from 'node:assert/strict'
 
 const base=fileURLToPath(new URL('../',import.meta.url))
 const allowed=[
+ 'src/insights.mjs','test/insights.test.mjs','scripts/observer.mjs',
+ 'scripts/country.py','src/geo.mjs',
  '.gitignore','.dockerignore','Dockerfile','compose.yaml','compose.image.yaml','compose.sources.yaml','compose.nginx.yaml','collector.example.json',
  'package.json','package-lock.json','README.md','LICENSE','NOTICE','RELEASE-KEY.pem','CHANGELOG.md','SECURITY.md','THIRD-PARTY-NOTICES.md',
  'docs/API.md','docs/openapi.json','docs/OPERATIONS.md','docs/MEASUREMENTS.md','docs/VALIDATION.md',

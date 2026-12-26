@@ -410,6 +410,13 @@ async function run(ctx,demo,fleet=false){
        await button('save:'+format).waitFor({state:'hidden'})
      }
      await nav('Monitor production');await screenshot('monitor');await axe('monitor')
+     await page.getByText('Daily verification',{exact:true}).click()
+     await page.getByRole('table',{name:'Today’s audit'}).waitFor()
+     await page.getByText('Weekly reports',{exact:true}).click()
+     await axe('monitor-details')
+     await nav('Performance & errors');await axe('investigation')
+     await nav('Pages');await axe('categories')
+     await nav('Monitor production')
      await click('deployDays:3');await idle()
      await nav('Alerts');await click('ack:'+store.db.prepare('SELECT id FROM incidents WHERE recovered IS NULL AND site=1').get().id);await idle()
      await page.setViewportSize({width:390,height:850})

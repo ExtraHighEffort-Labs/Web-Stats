@@ -128,3 +128,14 @@ test('DNT and GPC opt out before any event, prerender waits for activation',()=>
  dispatch('prerenderingchange')
  assert.equal(sent.length,1)
 })
+
+test('automatic actions require opt-in and trusted interaction without attributes or form values',()=>{
+ const {sent,dispatch}=tracker({},false,undefined,{events:'contact_click,form_submit',auto:'contact_click,form_submit',discover:''},'','/products/user-private')
+ const target={closest:()=>({protocol:'tel:',href:'tel:secret'})}
+ dispatch('click',{isTrusted:false,button:0,target})
+ dispatch('click',{isTrusted:true,button:0,target})
+ dispatch('submit',{isTrusted:true,target})
+ assert.deepEqual(sent.map(x=>x.body.name),[undefined,'contact_click','form_submit'])
+ assert.equal(sent[0].body.path,'/products/:id')
+ assert.doesNotMatch(JSON.stringify(sent),/user-private|secret/)
+})

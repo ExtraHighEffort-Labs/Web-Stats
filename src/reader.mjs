@@ -7,15 +7,21 @@ if(parentPort){
   const store=database(workerData.file,workerData.options)
   store.db.exec('PRAGMA query_only=ON')
   const revision=store.db.prepare('PRAGMA data_version')
-  let last=null
+  const cache=new Map()
+  let generation
   function read(scope,query,now){
-    // Keep one scoped snapshot for dashboard navigation. Any external commit invalidates it.
+    // Keep a few scoped snapshots for dashboard navigation. Any external commit invalidates it.
     const key=JSON.stringify([scope,Object.entries(query).filter(([k])=>k!=='format').sort(([a],[b])=>a.localeCompare(b))])
     const version=revision.get().data_version
-    if(last&&last.key===key&&last.version===version&&now>=last.result.generatedAt&&
+    if(version!==generation){cache.clear();generation=version}
+    const last=cache.get(key)
+    if(last&&now>=last.result.generatedAt&&
        now-last.result.generatedAt<5000&&last.result.dates.today===store.cal.day(now))return last.result
     const result=report(store,scope,query,now)
-    last=revision.get().data_version===version?{key,version,result}:null
+    if(revision.get().data_version===version){
+      if(cache.size>=6)cache.delete(cache.keys().next().value)
+      cache.set(key,{result})
+    }
     return result
   }
   parentPort.on('message',({id,params})=>{

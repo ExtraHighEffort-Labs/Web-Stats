@@ -26,12 +26,21 @@ if(script.dataset.source!=='off'&&document.referrer)try{
   const match=sources.find(d=>host===d||host.endsWith('.'+d))
   ref='https://'+(host===location.hostname.replace(/^www\./,'')?location.hostname:match||'referral.invalid')
 }catch{}
+// Only a known first segment and a depth marker can leave the page.
+// Keep this function identical in the standalone tracker and the collector.
+function discovered(raw){
+  if(!raw.startsWith('/')||raw.length>1000)return '(other)'
+  const [,key,...more]=raw.toLowerCase().split('/')
+  if(key===''&&!more.length)return '/'
+  if(!/^(about|about-us|api|app|articles?|blog|book|booking|careers|cart|categories|changelog|compare|contact|contact-us|dashboard|demo|docs|download|faq|features|fleet|gallery|guides|health|help|home|inventory|jobs|learn|login|map|models|news|offers|overview|plans|portfolio|posts?|pricing|privacy|products?|projects|quote|register|releases|reports|resources|search|services|settings|shop|sign-in|signup|status|support|teams|terms|tools|vehicles|welcome|work)$/.test(key))return '(other)'
+  return '/'+key+(more.some(Boolean)?'/:id':'')
+}
 function safePath(){
   const parts=location.pathname.split('/')
   return routes.find(route=>{
     const pattern=route.split('/')
     return pattern.length===parts.length&&pattern.every((p,i)=>p===':id'?!!parts[i]:p===parts[i])
-  })||'(other)'
+  })||(script.dataset.discover!==undefined?discovered(location.pathname):'(other)')
 }
 function send(kind,name,value){
   if(document.prerendering||!permitted())return
@@ -48,7 +57,32 @@ window.webStats=function(name){if(events.includes(name))send('event',name)}
 // a visitor. Only the presence of the configured element is examined.
 const waitPaths=(script.dataset.waitPaths||'').split(',').filter(p=>p.startsWith('/'))
 const waitFor=script.dataset.waitFor
-let last,observer
+const auto=(script.dataset.auto||'').split(',').filter(name=>events.includes(name))
+let last,observer,visibleTimer,engaged=false
+function action(name){
+  if(auto.includes(name)&&last===location.pathname&&!observer)send('event',name)
+}
+function engagement(){
+  if(!auto.includes('visible_30s')||engaged)return
+  clearTimeout(visibleTimer)
+  if(document.visibilityState==='visible'&&permitted())visibleTimer=setTimeout(()=>{
+    if(document.visibilityState==='visible'&&permitted()&&!observer&&last===location.pathname){
+      engaged=true
+      action('visible_30s')
+    }
+  },30000)
+}
+if(auto.length){
+  document.addEventListener('visibilitychange',engagement)
+  document.addEventListener('click',e=>{
+    if(!e.isTrusted||e.button!==0)return
+    const link=e.target?.closest?.('a[href]')
+    if(!link)return
+    if(['tel:','mailto:'].includes(link.protocol))action('contact_click')
+    else if(['https:','http:'].includes(link.protocol)&&link.hostname!==location.hostname)action('outbound_click')
+  },true)
+  document.addEventListener('submit',e=>{if(e.isTrusted)action('form_submit')},true)
+}
 function stopWaiting(){
   observer?.disconnect()
   observer=undefined
@@ -71,6 +105,9 @@ function view(){
   stopWaiting()
   last=path
   send('view')
+  if(waitFor&&waitPaths.some(p=>path===p||path.startsWith(p+'/')))action('app_open')
+  if(/^\/(articles?|posts?|news|blog)\/[^/]+/.test(path))action('article_open')
+  engagement()
 }
 if(document.prerendering)document.addEventListener('prerenderingchange',view,{once:true})
 else view()

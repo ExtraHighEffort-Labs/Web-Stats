@@ -8,6 +8,9 @@ import {activateWebhook,webhookConfig} from './notifications.mjs'
 import {seed} from './demo.mjs'
 import {issueSetup,httpService} from './server.mjs'
 import {reader} from './reader.mjs'
+import {syncCosts} from './costs.mjs'
+import {registerObserver,observeBuild,browserEvidence} from './insights.mjs'
+import {countries} from './geo.mjs'
 import {importLog,vendorRanges} from './collect.mjs'
 import {sealDay} from './monitor.mjs'
 import {integer,Problem,requireThat,dayString,token,passwordKey} from './core.mjs'
@@ -21,7 +24,7 @@ const file=join(dir,demo?'demo.sqlite':'web-stats.sqlite')
 const options={demo,zone:env.WS_ZONE,retention:Number(env.WS_RETENTION||90)}
 async function main(){
   if(cmd==='help'){
-    console.log('Web-Stats · setup | serve | demo | validate | discover-nginx [LOG_ROOT] | connect-nginx counts|daily HOST... | collect-nginx [--inherited] | import SITE FILE | seal SITE DAY SOURCE | backup NEW_FILE | restore BACKUP | upgrade | reset-password | erase-site SITE EXACT_HOST')
+    console.log('Web-Stats · setup | serve | demo | validate | discover-nginx [LOG_ROOT] | connect-nginx counts|daily HOST... | collect-nginx [--inherited] | import SITE FILE | evidence | observer SHA256 SITE... | seal SITE DAY SOURCE | backup NEW_FILE | restore BACKUP | upgrade | reset-password | erase-site SITE EXACT_HOST')
     return
   }
   if(cmd==='discover-nginx'){
@@ -56,11 +59,39 @@ async function main(){
     s.close()
     console.log({before:previous,after:integrity(file),backup:recovery});return
   }
-  requireThat(['serve','setup','welcome','demo','reset-password','import','seal','erase-site','connect-nginx','collect-nginx'].includes(cmd),'Unknown command')
+  requireThat(['evidence','observer','serve','setup','welcome','demo','reset-password','import','seal','erase-site','connect-nginx','collect-nginx'].includes(cmd),'Unknown command')
   const cfg=demo?{sources:[]}:config(env.WS_CONFIG)
   if(!demo){cfg.catalog=env.WS_NGINX_CATALOG;cfg.external=env.WS_NGINX_EXTERNAL==='1'}
   const s=database(file,options)
+  if(!demo&&['serve','collect-nginx','import'].includes(cmd))s.country=countries(env.WS_COUNTRY_DB)
   try{
+    if(cmd==='evidence'){
+      requireThat(!demo&&!process.stdin.isTTY,'Pipe local evidence to the normal database')
+      const parts=[]
+      let size=0
+      for await(const chunk of process.stdin){
+        size+=chunk.length
+        requireThat(size<=2097152,'Input exceeds 2 MiB')
+        parts.push(chunk)
+      }
+      const item=JSON.parse(Buffer.concat(parts).toString('utf8')),now=Date.now()
+      if(item.kind==='costs'){
+        requireThat(s.cal.zone==='UTC','Daily CostWire sync requires UTC')
+        console.log(JSON.stringify(syncCosts(s,item.mapping,item.day,item.report,now)))
+      }else{
+        const id=integer(item.site,1,10000000)
+        requireThat(Math.abs(integer(item.at,0,Number.MAX_SAFE_INTEGER)-now)<=60000,'Use fresh evidence')
+        if(item.kind==='build')observeBuild(s,id,item.digest,now)
+        else if(item.kind==='browser')browserEvidence(s,id,now,item.ok)
+        else requireThat(false,'Unknown evidence kind')
+      }
+      return
+    }
+    if(cmd==='observer'){
+      if(args[0]==='off')s.db.exec("DELETE FROM meta WHERE k='observerHash'")
+      else registerObserver(s,args[0],args.slice(1).map(Number))
+      return
+    }
     if(cmd==='connect-nginx'){
       const catalog=readCatalog(cfg.catalog)
       requireThat(!demo&&catalog,'Configure a non-demo Nginx inventory.')

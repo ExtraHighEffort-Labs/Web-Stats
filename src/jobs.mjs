@@ -7,6 +7,9 @@ import {importLog,vendorRanges} from './collect.mjs'
 import {probe,probePath,probeSettings,recordCheck,startChecks,sealDay} from './monitor.mjs'
 import {deliver,webhookConfig} from './notifications.mjs'
 import {linkedSources,readCatalog} from './nginx.mjs'
+import {auditLogs,sample} from './insights.mjs'
+import {weeklyReports} from './reports.mjs'
+import {countries} from './geo.mjs'
 
 export function config(filename){
   if(!filename)return {sources:[],vendors:[]}
@@ -158,14 +161,14 @@ export async function cycle(s,cfg,directory,now=Date.now(),probeFn=probe,files){
     if(!site)continue
     const id=site.id
     if(entry.log){
-      let state='unavailable',rejected=0,pending=0,mismatches=0,safeDirectory=false
+      let state='unavailable',rejected=0,pending=0,mismatches=0,safeDirectory=false,names=[]
       try{
         if(!files){
           const root=lstatSync(directory)
           requireThat(root.isDirectory()&&!root.isSymbolicLink(),'Use a real log directory')
           safeDirectory=true
         }
-        const names=(files?[...files.keys()]:readdirSync(directory)).filter(n=>n===entry.log||
+        names=(files?[...files.keys()]:readdirSync(directory)).filter(n=>n===entry.log||
           n.startsWith(entry.log+'.')&&/^\d+(\.gz)?$/.test(n.slice(entry.log.length+1)))
         requireThat(names.length>0&&names.length<200,'No log files or too many files')
         for(const name of names.reverse()){
@@ -183,6 +186,9 @@ export async function cycle(s,cfg,directory,now=Date.now(),probeFn=probe,files){
         }
         state=rejected||pending||!names.includes(entry.log)?'partial':'ok'
       }catch{state='unavailable'}
+      if(process.env.WS_AUTOMATION==='1'&&!s.demo&&!entry.dailyCounts){
+        await auditLogs(s,id,entry,now,state==='ok',directory,names,files)
+      }
       // An independently readable total can disprove coverage even when import failed.
       if(entry.dailyCounts&&safeDirectory){
         try{
@@ -197,6 +203,7 @@ export async function cycle(s,cfg,directory,now=Date.now(),probeFn=probe,files){
 if(parentPort){
   const {file,options,cfg,directory,role}=workerData
   const s=database(file,options)
+  if(role==='logs'&&!cfg.external)s.country=countries(process.env.WS_COUNTRY_DB)
   s.ranges=vendorRanges(cfg.vendors)
   function loop(work,delay){
     async function run(){
@@ -221,12 +228,17 @@ if(parentPort){
     if(destination)loop(()=>deliver(s,destination),5000)
   }else{
     const logs={sources:cfg.sources.filter(row=>row.log).map(row=>({...row,probe:null}))}
-    let lastCleanup=0
+    let lastCleanup=0,nextReports=0
     loop(async()=>{
       const now=Date.now()
       if(now-lastCleanup>3600000){cleanup(s,now);lastCleanup=now}
       await cycle(s,logs,resolve(directory),now)
       if(cfg.catalog&&!cfg.external)await collectNginx(s,cfg,resolve(directory),now)
+      if(!s.demo&&process.env.WS_AUTOMATION==='1'){
+        const sites=s.sites()
+        for(const a of sites)if(a.mode!=='logs')sample(s,a.id,'receiver',now,true)
+        if(nextReports<=now){weeklyReports(s,sites,now);nextReports=now+1800000}
+      }
       s.set('lastCycle',Date.now())
     },10000)
   }

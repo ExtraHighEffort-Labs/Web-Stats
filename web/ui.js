@@ -574,6 +574,25 @@ function live(){
  return statbar(stat('Estimated active',fmt(L?.estimated),'Distinct daily estimates · 5 min')+stat('Views observed',fmt(L?.views),'Last five minutes')+stat('Last check',L?new Date(L.generatedAt).toLocaleTimeString():'—',S.paused?'Paused':'Refreshing every 5 seconds'))+
  box('Latest arrivals','<small>Normalized routes only</small>',rows.length?table('Recent observations',['Page','Source','Country','Age'],rows.map(r=>[esc(r.host)+' · '+esc(r.path),esc(r.src),esc(r.country),r.age+'s']),'live-list'):pad('<p>No recent observations. Verify the collector before inferring inactivity.</p>'))
 }
+function investigation(){
+ const rows=D.problems.map(x=>[esc(x.type)+' · '+esc(x.path),esc(sites[x.site]),esc(x.client),fmt(x.n),stampTime(x.first),stampTime(x.last)])
+ const speeds=D.attribution.map(x=>[esc(x.path),esc(sites[x.site]),esc(x.client),x.metric==='server'?'Origin p95':esc(x.metric)+' p75',fmt(x.n),x.metric==='CLS'?x.value.toFixed(3):fmt(x.value)+' ms'])
+ return (rows.length?box('Error details','<small>Top 50 groups</small>',table('Errors by route and client',['Issue','Website','Client','Count','First seen','Last seen'],rows)):'')+
+ (speeds.length?box('Performance by route','<small>Top samples per metric</small>',table('Timing by route and client',['Route','Website','Client','Measure','Samples','Value'],speeds)):'')
+}
+function automation(){
+ const ext=[],coverage=[],weeks=[]
+ for(const a of D.automation){
+   const site=esc(sites[a.id]),x=a.external
+   if(x)ext.push([site,x.stale?'Stale':x.ok?'Up':'Failed',x.code||'No response',x.code?msText(x.ms):'—',fmt(x.failed)+' / '+fmt(x.observed),stampTime(x.at)])
+   for(const c of a.coverage)coverage.push([site,c.source==='logs'?'Origin':'Tracker',fmt(c.passed)+' / '+fmt(c.total)+(c.failed?' · Gap':''),c.yesterday,a.build?'Watching':'—'])
+   for(const w of a.weeks)weeks.push([esc(w.from)+' – '+esc(w.to),site,w.complete?'Confirmed':'Partial',fmt(w.views),fmt(w.goals),fmt(w.serverErrors)+(w.originComplete?'':' *'),uptimeText(w.uptime),msText(w.p95)])
+ }
+ const fold=(title,sub,content,opened=false)=>`<details class="box pad evidence" ${opened?'open':''}><summary><b>${title}</b> <small>${sub}</small></summary>${content}</details>`
+ return (ext.length?fold('External checks',ext.filter(r=>r[1]==='Up').length+' of '+ext.length+' up · past hour',table('Independent observer',['Website','Status','HTTP','Last time','Failed / seen','Last check'],ext),ext.length===1||ext.some(r=>r[1]!=='Up')):'')+
+ fold('Daily verification','Today · '+esc(account.zone),table('Today’s audit',['Website','Source','Passed slots','Yesterday','Build marker'],coverage)+'<small>Origin totals are reconciled after midnight. Browser verification samples the tracker and receiver and requires an observed view. It cannot measure blocked visits.</small>')+
+ fold('Weekly reports',weeks.length?'Closed weeks · unfiltered':'No saved weeks yet',weeks.length?table('Weekly snapshots',['Week','Website','Audience','Views','Goals','5xx','Uptime','Check p95'],weeks)+'<small>* Partial origin records. These snapshots use the definitions and data available when generated.</small>':'<p>With automation enabled, reports are saved here after each week closes on Sunday.</p>')
+}
 function health(){
  const metric=(k,label,unit)=>{
   const v=D.measures[k]
@@ -582,7 +601,7 @@ function health(){
  }
  return statbar(metric('LCP','LCP p75',' ms')+metric('INP','INP p75',' ms')+metric('CLS','CLS p75','')+metric('server','Origin p95',' ms'))+
  `<div class="duo">${pairsTable('Server 5xx · all requests',D.codes)}${pairsTable('Browser exceptions',D.exceptions)}</div>`+
- pairsTable('Routes returning 5xx',D.routes)+`<small>Browser measurements require the optional tracker. Origin latency requires timed log rows.</small>`
+ investigation()+pairsTable('Routes returning 5xx',D.routes)+`<small>Browser measurements require the optional tracker. Origin latency requires timed log rows.</small>`
 }
 const uptimeText=v=>v==null?'—':v.toFixed(3)+'%'
 const msText=v=>v==null?'—':fmt(v)+' ms'
@@ -623,10 +642,10 @@ function monitor(){
  </section>
  <div class="between wrap sitewide"><small>${fmt(p.checks)} observed · ${fmt(p.scheduled)} scheduled · ${esc(account.zone)}${m.probes.length?' · Local probe':''}${m.probes.some(x=>x.paused)?' · Checks paused':''}${!D.synthetic&&m.probes.some(x=>!x.paused&&x.stale)?' · Missing recent checks':''}</small>${btn('method','Method '+icon('info',13),'plain')}</div>
  ${owner&&!account.synthetic&&selected()?`<div class="between wrap uptime-action"><b>${esc(selected().host)}</b>${btn('uptime:'+S.site,icon('monitor')+'Uptime checks')}</div>`:''}
- ${latestChecks(m.probes)}
+ ${latestChecks(m.probes)}${automation()}
  ${maintenanceView(m)}
  <div class="mon-columns"><section class="deployment"><div class="mon-head"><h2>Deployment impact</h2>${controls}</div>${impact}
- <p class="meta">Equal windows around release time. Timing alone cannot establish cause.</p></section>
+ <p class="meta">Equal windows around release time. Observed versions use the first detected build change. Timing alone cannot establish cause.</p></section>
  <section><div class="mon-head"><h2>Incident history</h2>${routeBtn('alerts','Alerts '+markArrow(),'plain')}</div>
  <div class="mon-history">${m.history.map(e=>row(esc(e.kind),`${esc(sites[e.site])} · ${stampTime(e.started)}`,btn('incident:'+e.id,(e.recovered?'Recovered':'Open')+markArrow(),'plain'))).join('')||'<p class="mon-empty">No recorded incidents in this period.</p>'}</div>
  </section></div><div class="mon-columns">${pairsTable('Server errors',D.codes)}${pairsTable('Browser exceptions',D.exceptions)}</div></div>`
@@ -662,37 +681,47 @@ function blank(title,text,action=''){
  return `<section class="box blank"><h2>${title}</h2><p class="dim">${text}</p><div class="row wrap">${action}</div></section>`
 }
 function goalView(){
+ if(D.measurement.audience==='logs'){
+   const rows=D.sites.filter(a=>a.origin).map(a=>[esc(a.host),fmt(a.successfulRequests),fmt(a.origin.requests),fmt(a.origin.errors)])
+   return box('Origin outcomes','<small>Includes automated traffic</small>',(rows.length?table('Request outcomes',['Website','HTTP 2xx','Requests','HTTP 5xx'],rows):'')+
+    pad('<small>HTTP success measures a server response. It cannot confirm an individual action or sale.</small>'))+
+    pairsTable('Server events',D.events)
+ }
  const edit=owner&&selected()?btn('editgoal','Configure events'):''
  if(S.screen==='funnel'){
   if(!D.funnel.length||!D.funnel[0][1])return blank('No eligible funnel sessions','Select one browser-enabled site with daily visitor estimates and session data.',edit)
   return funnelView(D.funnel.map(r=>r[1]),0)
  }
  return statbar(stat('Conversions',fmt(totals.goals),esc(titledGoal()))+stat('Goal rate',value(totals.rate,'rate'),'Of eligible visits')+stat('Visits',fmt(totals.visits),'30 min inactivity'))+
+ (selected()?.auto?.length?box('Automatic actions','',pad(selected().auto.map(name=>row(esc(name),esc(({visible_30s:'Page visible continuously for 30 seconds',app_open:'Application shell rendered',outbound_click:'Link clicked to another host',form_submit:'Form submission attempt',contact_click:'Phone or email link clicked',article_open:'Article route opened'})[name]||''),name===D.measurement.goal?'Goal':'Event')).join('')+'<small>These actions do not verify a completed sale.</small>')):'')+
  box('Events',edit,D.events.length?table('Event counts',['Event','Occurrences'],D.events.map(([name,n])=>[esc(name),fmt(n)])):pad('<p>No matching events. Server events are counted separately from sessions.</p>'))
 }
 function costs(){
  const c=D.cost
+ const imports=D.automation.filter(a=>a.sync).map(a=>[esc(sites[a.id]),esc(a.sync.day),esc(a.sync.state),stampTime(a.sync.at)])
+ const feeds=imports.length?box('CostWire sync','<small>Closed days only</small>',table('CostWire import status',['Website','Day','Result','Last sync'],imports)):''
  const add=owner&&selected()&&!account.synthetic?btn('costimport','Import CostWire report','primary'):''
- if(c.amount==null)return blank('Cost per visitor-day unavailable',esc(c.reason),add)
+ if(c.amount==null)return blank('Cost per visitor-day unavailable',esc(c.reason),add)+feeds
  return `<section class="metricband panel"><div class="flow"><div>Estimated cost per visitor-day</div><b class="bigvalue">${esc(c.currency)} ${esc(c.perVisitorDay)}</b><p>${esc(c.amount)} allocated across ${fmt(c.visitors)} estimated visitor-days.</p></div>${icon('costs',52)}</section>
- <div class="between wrap"><p class="dim">${esc(c.quality)}</p>${add}</div>`
+ ${box('Cost per converted visit','',pad(row(esc(D.measurement.goal||'Choose one website with a goal'),c.perConversion?fmt(c.conversions)+' visits reached the goal':'Requires a stable goal and converted visits for the entire period.',c.perConversion?esc(c.currency)+' '+esc(c.perConversion):'—')))}
+ <div class="between wrap"><p class="dim">${esc(c.quality)}</p>${add}</div>${feeds}`
 }
 function body(){
  if(!siteList.length&&S.screen!=='settings')return blank('Connect your first website',account.nginx?'Choose a site from Nginx or add a domain to install the browser script.':'Enter your domain, copy one script and visit your site. Web-Stats will show when the first pageview arrives.',owner?discoverButton()+btn('add',icon('plus')+'Add website',account.nginx?'btn':'primary'):'')
  const content={
   overview,live,bots:()=>trafficMix()+pairsTable('Classification evidence',D.bots)+pairsTable('HTTP errors by route',D.routes),
   goals:goalView,funnel:goalView,monitor,health,alerts,costs,settings,
-  pages:()=>ranks('path','Entry pages'),sources:()=>ranks('src','Acquisition sources',100)+
+  pages:()=>box('Route categories','<small>Origin counts ignore visit filters</small>',table('Safe route categories',['Category','Views','Requests','5xx'],D.sections.map(x=>[esc(x.name),fmt(totals.views==null?null:x.views),fmt(totals.requests==null?null:x.requests),fmt(totals.requests==null?null:x.errors)])))+ranks('path','Entry pages'),sources:()=>ranks('src','Acquisition sources',100)+
    (D.groups.campaign.some(r=>r.label!=='Untagged')||selected()?.campaigns?.length?ranks('campaign','Campaigns',100):''),
   audience:()=>`<div class="duo">${ranks('country','Countries')}<div class="stack">${ranks('device','Devices')}${ranks('browser','Browsers')}</div></div>`
  }
  const httpOverview=S.screen==='overview'&&D?.measurement.audience==='logs'&&totals.requests!=null&&!Object.keys(S.filters).length
- if(D&&!httpOverview&&['overview','pages','sources','audience'].includes(S.screen)&&!totals.views){
+ if(D&&!httpOverview&&!(S.screen==='pages'&&D.sections.length)&&['overview','pages','sources','audience'].includes(S.screen)&&!totals.views){
   const filtered=Object.keys(S.filters).length>0
   const setup=owner&&selected()&&!account.synthetic?btn('instructions:'+S.site,'Check setup'):btn('go:settings','Check sources')
   return blank(filtered?'No matching views':'No qualifying views yet',filtered?'Clear filters to see all observed views.':'Check your source and reporting dates. Your setup screen listens for incoming data.',filtered?btn('clear','Clear filters'):setup)+(S.screen==='overview'?trafficMix():'')
  }
- return content[S.screen]()
+ return content[S.screen]()+(D&&!account.synthetic?'<footer class="meta geo-credit">Approximate country · <a href="https://db-ip.com/" rel="noopener noreferrer" target="_blank">IP Geolocation by DB-IP</a> · <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener noreferrer" target="_blank">CC BY 4.0</a></footer>':'')
 }
 const motionPreference=matchMedia('(prefers-reduced-motion: no-preference)')
 const canMove=()=>motionPreference.matches&&!document.hidden&&typeof Element.prototype.animate==='function'
@@ -1100,11 +1129,14 @@ function configure(id){
  const s=siteList.find(x=>x.id===id)
  const initial=s||{routes:['/','/about','/pricing','/docs'],events:['signup','activate'],funnel:['signup','activate'],goal:'activate',referrers:[]}
  const fields=input('routes','Allowed routes, separated by commas',initial.routes.join(', '))+
-  '<small>Use /items/:id for variable paths. Unlisted paths become (other). Do not include personal data.</small>'+
+  '<small>Use /items/:id for variable paths. Never include personal data.</small>'+
+  `<label>Route discovery<select name="discover"><option value="off">Only listed routes</option><option value="safe" ${initial.discover?'selected':''}>Also group known sections and mask IDs</option></select></label>`+
   input('referrers','Additional referral domains',initial.referrers.join(', '))+
   input('campaigns','Allowed utm_campaign labels',(initial.campaigns||[]).join(', '))+
   '<small>Only these lowercase campaign labels can be retained. Leave blank to disable.</small>'+
   input('events','Allowed events',initial.events.join(', '))+
+  input('auto','Automatic actions from allowed events',(initial.auto||[]).join(', '))+
+  '<small>contact_click, form_submit, outbound_click, article_open or visible_30s. Update the script after changes. These signals do not confirm a sale.</small>'+
   input('goal','Conversion event',initial.goal||'')+
   input('funnel','Ordered steps after entry',initial.funnel.join(', '))+
   '<small>Use lowercase event names with underscores. Changes to the goal or funnel create a new version.</small>'
@@ -1130,7 +1162,7 @@ function configure(id){
 }
 function trackerTag(a){
  const src=new URL('tracker.js',location.href).href
- return `<script defer referrerpolicy="no-referrer" src="${esc(src)}" data-site="${a.id}" data-routes="${a.routes.join(',')}" data-events="${a.events.join(',')}"${a.referrers.length?` data-referrers="${a.referrers.join(',')}"`:''}${a.campaigns.length?` data-campaigns="${a.campaigns.join(',')}"`:''} data-spa data-errors data-vitals><\/script>`
+ return `<script defer referrerpolicy="no-referrer" src="${esc(src)}" data-site="${a.id}" data-routes="${a.routes.join(',')}"${a.discover?' data-discover':''}${a.auto?.length?` data-auto="${a.auto.join(',')}"`:''} data-events="${a.events.join(',')}"${a.referrers.length?` data-referrers="${a.referrers.join(',')}"`:''}${a.campaigns.length?` data-campaigns="${a.campaigns.join(',')}"`:''} data-spa data-errors data-vitals><\/script>`
 }
 function instructions(id,monitorOnly=false){
  const a=siteList.find(x=>x.id===id)
@@ -1404,7 +1436,7 @@ async function submitForm(e){
    case 'config':case 'add':{
     const adding=target.dataset.form==='add'
     const host=get('host').replace(/^https:\/\//i,'').replace(/\/$/,'')
-    const r=await api(pageAPI+(adding?'sites':'configure'),{site:+get('site'),host,mode:get('mode'),privacy:get('privacy'),routes:items('routes'),referrers:items('referrers'),campaigns:items('campaigns'),events:items('events'),goal:get('goal')||null,funnel:items('funnel')})
+    const r=await api(pageAPI+(adding?'sites':'configure'),{site:+get('site'),host,mode:get('mode'),privacy:get('privacy'),discover:get('discover')==='safe',auto:items('auto'),routes:items('routes'),referrers:items('referrers'),campaigns:items('campaigns'),events:items('events'),goal:get('goal')||null,funnel:items('funnel')})
     await reloadSites()
     S.site=r.id;S.filters={};S.definition='';S.deployment=''
     if(adding){

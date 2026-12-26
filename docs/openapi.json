@@ -2,13 +2,39 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Web-Stats local API",
-    "version": "0.1.0-rc.7",
+    "version": "0.1.0-rc.8",
     "description": "Requests with session cookies require an exact matching Origin on POST. Read and ingest tokens have separate permissions. See API.md for scope, limits and measurement rules."
   },
   "servers": [
     { "url": "/" }
   ],
   "paths": {
+    "/api/v1/observer": {
+      "post": {
+        "summary": "Append a signed-in external observer batch",
+        "description": "Requires the separate observer bearer and a fresh timestamp. Checks are kept separate from local availability.",
+        "security": [{ "observer": [] }],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "required": ["at", "samples"],
+          "properties": {
+            "at": {"type":"integer","description":"Unix milliseconds"},
+            "samples": {"type":"array","minItems":1,"maxItems":50,"items":{
+              "type":"object","required":["id","code","ms"],"properties":{
+                "id":{"type":"integer","minimum":1},"ms":{"type":"integer","minimum":0,"maximum":60000},
+                "code":{"type":"integer","anyOf":[{"const":0},{"minimum":100,"maximum":599}]}
+              }
+            }}
+          }
+        }}}},
+        "responses": {
+          "204": {"description":"Accepted"},
+          "400": {"description":"Invalid observation"},
+          "403": {"description":"Invalid grant or site"},
+          "409": {"description":"Duplicate or stale observation"},
+          "429": {"description":"Rate limit"}
+        }
+      }
+    },
     "/healthz": {
       "get": {
         "summary": "Process and database health",
@@ -377,6 +403,8 @@
                             "type": "string",
                             "enum": [ "counts", "daily" ]
                           },
+                          "discover": {"type":"boolean","default":false},
+                          "auto": {"type":"array","items":{"type":"string","enum":["visible_30s","article_open","contact_click","app_open","form_submit","outbound_click"]}},
                           "routes": {
                             "type": "array",
                             "items": { "type": "string" }
@@ -458,6 +486,8 @@
                       "type": "string",
                       "enum": [ "counts", "daily" ]
                     },
+                    "discover": {"type":"boolean","default":false},
+                    "auto": {"type":"array","items":{"type":"string","enum":["visible_30s","article_open","contact_click","app_open","form_submit","outbound_click"]}},
                     "routes": {
                       "type": "array",
                       "items": { "type": "string" }
@@ -515,6 +545,8 @@
                     "type": "string",
                     "enum": [ "counts", "daily" ]
                   },
+                  "discover": {"type":"boolean","default":false},
+                  "auto": {"type":"array","items":{"type":"string","enum":["visible_30s","article_open","contact_click","app_open","form_submit","outbound_click"]}},
                   "routes": {
                     "type": "array",
                     "items": { "type": "string" }
@@ -669,6 +701,11 @@
                         "appliedFilters": { "type": "object" }
                       }
                     },
+                    "automation": {"type":"array","items":{"type":"object"}},
+                    "sections": {"type":"array","items":{"type":"object"}},
+                    "problems": {"type":"array","items":{"type":"object"}},
+                    "attribution": {"type":"array","items":{"type":"object"}},
+                    "geolocation": {"type":"string"},
                     "stats": {
                       "type": "object",
                       "properties": {
@@ -925,6 +962,11 @@
                         "appliedFilters": { "type": "object" }
                       }
                     },
+                    "automation": {"type":"array","items":{"type":"object"}},
+                    "sections": {"type":"array","items":{"type":"object"}},
+                    "problems": {"type":"array","items":{"type":"object"}},
+                    "attribution": {"type":"array","items":{"type":"object"}},
+                    "geolocation": {"type":"string"},
                     "stats": {
                       "type": "object",
                       "properties": {
@@ -1285,6 +1327,8 @@
                       "type": "string",
                       "enum": [ "counts", "daily" ]
                     },
+                    "discover": {"type":"boolean","default":false},
+                    "auto": {"type":"array","items":{"type":"string","enum":["visible_30s","article_open","contact_click","app_open","form_submit","outbound_click"]}},
                     "routes": {
                       "type": "array",
                       "items": { "type": "string" }
@@ -1334,6 +1378,8 @@
                 "type": "object",
                 "properties": {
                   "site": { "type": "integer", "minimum": 1 },
+                  "discover": {"type":"boolean","default":false},
+                  "auto": {"type":"array","items":{"type":"string","enum":["visible_30s","article_open","contact_click","app_open","form_submit","outbound_click"]}},
                   "routes": {
                     "type": "array",
                     "items": { "type": "string" }
@@ -1977,6 +2023,7 @@
       }
     },
     "securitySchemes": {
+      "observer": {"type":"http","scheme":"bearer","description":"Separate observer credential"},
       "session": { "type": "apiKey", "in": "cookie", "name": "ws_session" },
       "token": { "type": "http", "scheme": "bearer" }
     }

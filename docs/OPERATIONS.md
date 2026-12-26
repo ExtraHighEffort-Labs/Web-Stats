@@ -159,3 +159,61 @@ Stop the service and remove the website from the collector configuration and tra
 ## Recovery of access
 
 An operator with filesystem authority can pipe a new password from a protected source into `node src/cli.mjs reset-password`. Never put it in shell history. This resets the owner password and revokes all sessions and API tokens. For a first installation where the setup code expired, rerun `npm run setup`. Do not share setup command output or screenshots containing credentials.
+
+## Automation
+
+These options are disabled by default. Use a separate data directory for synthetic tests. Only the operator should have permission to run the local CLI against a live data volume.
+
+### Route and event policy
+
+Choose **Configure** in Settings. Start with explicit, public route templates. Enable discovery to keep only a known section and a single `:id` marker for any nonempty suffix. Unrecognized paths collapse to `(other)`. A source that already redacts paths cannot reveal them later. Replace the tracker snippet after changing the settings, including tags managed by a reverse proxy.
+
+For an automatic action, add its name to both **Allowed events** and **Automatic actions**. Select one as the conversion event. `contact_click` records phone and email links, `outbound_click` records links to another host, `form_submit` records a submission attempt and `article_open` records a detail route under articles, news, posts or blog. `visible_30s` fires once per document after 30 uninterrupted visible seconds. `app_open` needs the optional rendered-content wait selector and a matching wait path. Keep sensitive pages excluded. The tracker does not inspect text, form fields or destination addresses for reporting. An HTTP success, a click and a completed sale are different outcomes.
+
+### Local country index
+
+Download a current [DB-IP Country Lite CSV](https://db-ip.com/db/download/ip-to-country-lite) directly from the publisher. Compare the uncompressed CSV with the checksum for the same edition and keep it outside the application checkout. For example, on the host with Python 3.10 or newer, run
+
+```sh
+python3 scripts/country.py countries.csv.gz country.bin "$CSV_SHA1"
+```
+
+Mount the resulting file read-only, for example `./country.bin:/geo/country.bin:ro` under the web service. Set `WS_COUNTRY_DB=/geo/country.bin` on the service and on any separate importer. Restart after replacing the index. Refresh monthly and verify each edition. No addresses are transmitted to the database publisher. Enable trusted proxy mode only when the ingress overwrites address headers and direct clients cannot reach that listener. Counts-only sources and local addresses do not use this lookup. A configured country header takes precedence. Do not backfill old facts with guesses.
+
+[IP Geolocation by DB-IP](https://db-ip.com/) is available under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The converter repacks country ranges as a binary index. Keep the source link and license attribution in derived displays. Geography reflects an approximate network location.
+
+### Confirmation and reports
+
+Set `WS_AUTOMATION=1` on the web service and separately scheduled importers. Use a local calendar with stable time zone settings. For automatic log coverage keep the current and immediately previous plain file readable through reconciliation. Import frequently enough to cover every five-minute interval. In the first 15 minutes after midnight the previous day stays open. A separate pass counts timestamps in both files and compares them with stored requests. Rejections, gaps, a missing active file, unparseable records and disagreements prevent confirmation. Environments with more complex rotations should supply independent `dailyCounts` files instead. New log rows invalidate prior confirmation. Owner holds are never cleared by automation.
+
+Browser confirmation needs an independent check in every 15-minute interval plus a receiver heartbeat in every five-minute interval and an actual likely-browser view that day. Check the expected HTML tag, script content, consent policy, CSP and opt-out endpoint with a monitor user agent. Submit successes and failures, including outages, using the evidence command below. This verifies sampled availability, never the fraction of all people tracked. A missing interval remains unconfirmed. Use the existing manual verification workflow for independently proven history. Complete adjacent windows unlock comparisons for compatible audiences. Unusual volume requires at least three confirmed matching weekdays and a baseline of at least 100 requests.
+
+After the first hour of Monday the service creates per-site snapshots of the previous Monday through Sunday, including coverage labels. An offline service can catch up later in the same week. Open **Monitor production → Weekly reports**. Reports stay in the database, follow fact retention and show up to 12 recent snapshots. A stored snapshot records what was available at generation time. Select the corresponding dates for a fresh export.
+
+### Trusted local evidence
+
+Pipe one JSON object per call to `node src/cli.mjs evidence` with the same data directory and zone. Supply Unix milliseconds within a minute of collection. Browser and build input examples, with `at` replaced by the actual sample time, follow.
+
+```json
+{"kind":"browser","site":1,"at":1795989600000,"ok":true}
+```
+
+```json
+{"kind":"build","site":1,"at":1795989600000,"digest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+```
+
+Hash a trusted deployment pointer, version file or immutable container ID with SHA-256. Sample every five minutes. Never hash volatile pages or user content. A first sample establishes a baseline. Two equal changed samples one minute to one hour apart record the first observation. Equal before and after windows exclude overlapping deployments and require coverage for each metric. A shared backend marker describes that backend, even if only one component changed.
+
+For CostWire, use a local read-only projects report producer, a UTC database and closed single-day net reports. Supply `kind` as `costs`, `day` as an ISO date, `mapping` as an object such as `{"1":["store production","store.example"]}` and `report` as the original projects JSON object. Use exact lower-case project aliases. Exclude shared services and staging. Refresh recent closed days to pick up revisions. Any repeated alias across the map is refused. Multiple matches, mixed units, report warnings, incomplete periods and unassigned days cannot supply ratios. Reprocessing a day only replaces its automatic allocation. Manual allocations are protected. Keep permissions and provider credentials in CostWire.
+
+### Independent observer
+
+On a separate host, generate 32 random bytes, encode as unpadded base64url and store the 43-character credential in that host's secret manager. Hash the encoded string without a newline using SHA-256. Give the dashboard host only the hexadecimal digest. Run `node src/cli.mjs observer SHA256 1 2` to authorize site IDs 1 and 2, replacing SHA256 with that digest. Repeating registration rotates the grant. Run `node src/cli.mjs observer off` to revoke. Recovery clears the grant.
+
+Create a local JSON file on the observer such as
+
+```json
+{"origin":"https://stats.example","targets":[{"id":1,"host":"shop.example","path":"/"}]}
+```
+
+Once per minute pipe the credential from the secret manager into `node scripts/observer.mjs targets.json`. Use a trusted fixed list and synchronized clocks. The observer never fetches targets from a remote server. Only HTTPS HEAD requests go to websites. The bearer goes only to the configured dashboard origin. No redirects are followed. The local result includes delivery status. Protect it and limit retention. The dashboard reports the last hour separately from local checks. Three consecutive failures open an incident and two successes recover it. Missing responses from the observer become stale, never inferred downtime. An unavailable dashboard cannot dispatch an alert until connectivity returns. Use an independent delivery path if that failure mode must also page someone.

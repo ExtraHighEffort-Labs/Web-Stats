@@ -14,6 +14,8 @@ x-runtime: &runtime
     WS_RETENTION: ${WS_RETENTION:-90}
     WS_DEMO: ${WS_DEMO:-0}
     WS_TRUST_PROXY: ${WS_TRUST_PROXY:-0}
+    WS_AUTOMATION: ${WS_AUTOMATION:-0}
+    WS_COUNTRY_DB: ${WS_COUNTRY_DB:-}
     WS_COUNTRY: ${WS_COUNTRY:-0}
   volumes:
     - webstats:/data

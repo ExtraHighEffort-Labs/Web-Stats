@@ -1,4 +1,6 @@
-import {dayString,requireThat,mac,span} from './core.mjs'
+import {transaction} from './store.mjs'
+import {key} from './insights.mjs'
+import {dayString,requireThat,mac,span,shift,Problem} from './core.mjs'
 
 // CostWire exports decimal strings. Never round-trip monetary amounts through Number.
 const SCALE=1000000000n
@@ -11,7 +13,8 @@ function decimal(n){
   const v=n<0n?-n:n
   return (n<0n?'-':'')+String(v/SCALE)+'.'+String(v%SCALE).padStart(9,'0')
 }
-export function importCost(s,id,{report,project,confirm},now){
+const automatic='Daily CostWire net allocation. May include estimates.'
+export function importCost(s,id,{report,project,confirm},now,quality='Operator-approved CostWire net allocation. May include estimates.'){
   s.site(id)
   requireThat(confirm===true&&report?.report==='projects'&&typeof project==='string'&&project.length<=100&&project.length>0,'Confirm a single complete project allocation.')
   const {from,to,running,through}=report.period||{}
@@ -30,15 +33,55 @@ export function importCost(s,id,{report,project,confirm},now){
   const key=mac(s.secret,'cost:'+project)
   const conflict=s.db.prepare('SELECT 1 FROM costs WHERE (site=? OR project=?) AND start<=? AND end>=?').get(id,key,to,from)
   requireThat(!conflict,'This project or website already has an overlapping allocation.',409)
-  s.db.prepare('INSERT INTO costs VALUES(?,?,?,?,?,?,?)').run(id,from,to,row.unit,String(amount),key,'Operator-approved CostWire net allocation. May include estimates.')
+  s.db.prepare('INSERT INTO costs VALUES(?,?,?,?,?,?,?)').run(id,from,to,row.unit,String(amount),key,quality)
 }
-export function costsFor(s,sites,from,to,visitors){
-  const unavailable=reason=>({amount:null,perVisitorDay:null,reason})
+// A reissued or withdrawn report can only replace an automatic allocation.
+// Each alias must be unique across the whole mapping, including dormant sites.
+export function syncCosts(s,mapping,day,report,now){
+  const aliases=Object.values(mapping).flat()
+  requireThat(aliases.length&&aliases.every(x=>typeof x==='string'&&x===x.trim().toLowerCase()&&x.length>0)&&
+    new Set(aliases).size===aliases.length,'Ambiguous project mapping')
+  requireThat(dayString(day)<s.cal.day(now)&&report?.period?.from===day&&report.period.to===day,'Expected a closed daily report')
+  const rows=report.tables?.find(t=>t.id==='projects')?.rows||[]
+  return transaction(s.db,()=>Object.entries(mapping).map(([site,names])=>{
+    const id=s.site(Number(site)).id
+    s.db.prepare('DELETE FROM costs WHERE site=? AND start=? AND end=? AND quality=?').run(id,day,day,automatic)
+    const matches=rows.filter(row=>typeof row?.project==='string'&&names.includes(row.project.trim().toLowerCase()))
+    let state=matches.length?'Multiple matches':'No matching charge'
+    if(matches.length===1){
+      try{
+        importCost(s,id,{report,project:matches[0].project,confirm:true},now,automatic)
+        state='Imported'
+      }catch(e){
+        if(!(e instanceof Problem))throw e
+        state=e.status===409?'Existing allocation':'Incomplete report'
+      }
+    }
+    s.set(key(id,'cost'),JSON.stringify({day,at:now,state}))
+    return {id,state}
+  }))
+}
+export function costsFor(s,sites,from,to,visitors,conversions=null){
+  const unavailable=reason=>({amount:null,perVisitorDay:null,perConversion:null,reason})
   if(!visitors)return unavailable('Requires a positive visitor-day estimate with complete coverage and no visit filters.')
-  const rows=sites.map(site=>s.db.prepare('SELECT * FROM costs WHERE site=? AND start=? AND end=?').get(site.id,from,to))
-  if(!rows.length||rows.some(x=>!x))return unavailable('No matching allocation for every website and date.')
-  if(new Set(rows.map(r=>r.currency)).size!==1)return unavailable('Currencies do not match.')
+  const query=s.db.prepare('SELECT * FROM costs WHERE site=? AND start>=? AND end<=? ORDER BY start')
+  const rows=[]
+  for(const site of sites){
+    let cursor=from
+    for(const row of query.all(site.id,from,to)){
+      if(row.start!==cursor)return unavailable('An allocation is missing or overlaps another period.')
+      rows.push(row)
+      cursor=shift(row.end,1)
+    }
+    if(cursor!==shift(to,1))return unavailable('No matching allocation for every website and date.')
+  }
+  if(!rows.length||new Set(rows.map(r=>r.currency)).size!==1)return unavailable('Currencies do not match.')
   const sum=rows.reduce((a,r)=>a+BigInt(r.nanos),0n)
-  const d=BigInt(visitors)
-  return {currency:rows[0].currency,amount:decimal(sum),perVisitorDay:decimal((sum+(sum<0n?-1n:1n)*(d/2n))/d),visitors,quality:rows[0].quality}
+  function ratio(count){
+    if(!count)return null
+    const d=BigInt(count)
+    return decimal((sum+(sum<0n?-1n:1n)*(d/2n))/d)
+  }
+  return {currency:rows[0].currency,amount:decimal(sum),perVisitorDay:ratio(visitors),visitors,
+    perConversion:ratio(conversions),conversions,quality:[...new Set(rows.map(r=>r.quality))].join(' ')}
 }

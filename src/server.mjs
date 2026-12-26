@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs'
 import {isIP} from 'node:net'
 import {hash,mac,token,passwordKey,same,requireThat,Problem,integer,dayString,timestamp,DAY,percentile} from './core.mjs'
 import {transaction} from './store.mjs'
+import {ingestChecks} from './insights.mjs'
 import {eventFact} from './collect.mjs'
 import {listSites,live,report,csv} from './reports.mjs'
 import {sealDay,setRules,scheduleMaintenance,connection,setProbe} from './monitor.mjs'
@@ -89,7 +90,7 @@ async function jsonInput(req,limit=16384,collection=false){
 // Per-service key, separate budgets and bounded lifetime even when the site goes quiet.
 export function rateLimits(now,capacity=10000){
   const key=token()
-  const pools={auth:new Map(),collect:new Map(),report:new Map()}
+  const pools={auth:new Map(),collect:new Map(),report:new Map(),observer:new Map()}
   function sweep(t=now()){
     let removed=0
     for(const pool of Object.values(pools)){
@@ -191,6 +192,12 @@ export function httpService(s,{origin,frameOrigin,now=Date.now,proxy=false,geo=f
     if(post){
       const browser=req.headers.origin
       requireThat(browser===origin||(!browser&&req.headers.authorization&&!req.headers.cookie),'Origin mismatch',403)
+    }
+    if(path==='/api/v1/observer'&&post){
+      requireThat(!req.headers.cookie&&!req.headers.origin,'Observer credentials only',403)
+      allow('observer',ip,20,60000)
+      ingestChecks(s,req.headers.authorization,await jsonInput(req),current)
+      return send(204)
     }
     if(path==='/api/status'&&get)return ok({setup:!db.prepare('SELECT 1 FROM users LIMIT 1').get(),synthetic:s.demo})
     if(post&&(path==='/api/setup'||path==='/api/login')){

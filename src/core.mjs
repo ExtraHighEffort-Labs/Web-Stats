@@ -77,7 +77,8 @@ export function settings(input={}){
   const referrers=list(input.referrers??[],s=>hostname(s)===s)
   const refMap=Object.fromEntries(referrers.map(s=>[s,s]))
   const campaigns=list(input.campaigns??[],s=>/^[a-z][a-z0-9_-]{0,47}$/.test(s),32)
-  return {mode,privacy,routes,events,goal,funnel,campaigns,referrers:Object.keys(refMap)}
+  const auto=list(input.auto??[],e=>events.includes(e)&&['contact_click','form_submit','outbound_click','app_open','visible_30s','article_open'].includes(e))
+  return {mode,privacy,discover:input.discover===true,auto,routes,events,goal,funnel,campaigns,referrers:Object.keys(refMap)}
 }
 export function dateRange(query,cal,now,maxDays=90){
   const today=cal.day(now)

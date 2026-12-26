@@ -1,5 +1,13 @@
 # Changes
 
+## 0.1.0-rc.8 · Unreleased
+
+- Group routes and record selected actions without transmitting variable URL segments, form contents or link destinations.
+- Attribute error and latency samples to a website, route and client. Add local IPv4 and IPv6 country lookup.
+- Verify closed days using scheduled evidence, retain weekly reports and observe build fingerprints for deployment comparisons.
+- Add a write-only external observer, incident transitions and daily CostWire sync with per-converted-visit estimates.
+- Cache up to six report scopes and discard them on database changes. Schema 5 remains compatible. Existing installations retain their collection policies until configured.
+
 ## 0.1.0-rc.7 · Unreleased
 
 - Allow selected SPA paths to wait for rendered content before recording a pageview. Redirects through loading screens can now resolve to one counted view without delaying unrelated sites.

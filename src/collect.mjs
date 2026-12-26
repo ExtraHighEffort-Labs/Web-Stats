@@ -36,7 +36,16 @@ export function classify(ua,address,at,ranges=[]){
   if(/(?:chrome|chromium|crios|safari|firefox|fxios|edg|opr)\//i.test(ua)&&/Mozilla\//i.test(ua))return ['likely','Browser signature']
   return ['unknown','No matching signal']
 }
-export function route(input,patterns){
+// Only a known first segment and a depth marker can leave the page.
+// Keep this function identical in the standalone tracker and the collector.
+function discovered(raw){
+  if(!raw.startsWith('/')||raw.length>1000)return '(other)'
+  const [,key,...more]=raw.toLowerCase().split('/')
+  if(key===''&&!more.length)return '/'
+  if(!/^(about|about-us|api|app|articles?|blog|book|booking|careers|cart|categories|changelog|compare|contact|contact-us|dashboard|demo|docs|download|faq|features|fleet|gallery|guides|health|help|home|inventory|jobs|learn|login|map|models|news|offers|overview|plans|portfolio|posts?|pricing|privacy|products?|projects|quote|register|releases|reports|resources|search|services|settings|shop|sign-in|signup|status|support|teams|terms|tools|vehicles|welcome|work)$/.test(key))return '(other)'
+  return '/'+key+(more.some(Boolean)?'/:id':'')
+}
+export function route(input,patterns,discover=false){
   const raw=typeof input==='string'?input.split(/[?#]/,1)[0]:''
   if(!raw.startsWith('/')||raw.length>1000)return '(other)'
   const parts=raw.split('/')
@@ -44,7 +53,7 @@ export function route(input,patterns){
     const pieces=pattern.split('/')
     if(pieces.length===parts.length&&pieces.every((p,i)=>p===':id'?!!parts[i]:p===parts[i]))return pattern
   }
-  return '(other)'
+  return discover?discovered(raw):'(other)'
 }
 function source(url,site){
   if(!url||url==='-')return 'Direct / unknown'
@@ -69,7 +78,8 @@ function dimensions(s,site,a,at){
     mac(s.secret,[site.id,s.cal.day(at),a.ip,ua].join('\n')):null
   const campaign=typeof a.campaign==='string'&&site.campaigns.includes(a.campaign)?a.campaign:null
   return {site:site.id,at,campaign,class:cls,name:reason,visitor,device,browser,src:source(a.ref,site),
-    country:typeof a.country==='string'&&/^[A-Z]{2}$/.test(a.country)?a.country:'Unknown',path:route(a.path,site.routes)}
+    country:typeof a.country==='string'&&/^[A-Z]{2}$/.test(a.country)?a.country:
+      (site.privacy==='daily'&&cls==='likely'&&s.country?.(a.ip))||'Unknown',path:route(a.path,site.routes,site.discover)}
 }
 const months='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')
 function nginxTime(raw){

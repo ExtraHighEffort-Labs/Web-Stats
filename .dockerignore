@@ -7,6 +7,8 @@
 !THIRD-PARTY-NOTICES.md
 !src/
 src/*
+!src/geo.mjs
+!src/insights.mjs
 !src/core.mjs
 !src/collect.mjs
 !src/costs.mjs
