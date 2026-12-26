@@ -44,10 +44,32 @@ function send(kind,name,value){
     keepalive:true,referrerPolicy:'no-referrer',redirect:'error'}).catch(()=>{})
 }
 window.webStats=function(name){if(events.includes(name))send('event',name)}
-let last
+// Optional for apps that render an empty shell while deciding where to send
+// a visitor. Only the presence of the configured element is examined.
+const waitPaths=(script.dataset.waitPaths||'').split(',').filter(p=>p.startsWith('/'))
+const waitFor=script.dataset.waitFor
+let last,observer
+function stopWaiting(){
+  observer?.disconnect()
+  observer=undefined
+}
 function view(){
-  if(document.prerendering||last===location.pathname)return
-  last=location.pathname
+  const path=location.pathname
+  if(document.prerendering||last===path){stopWaiting();return}
+  if(waitFor&&waitPaths.some(p=>path===p||path.startsWith(p+'/'))){
+    if(!permitted()){stopWaiting();last=path;return}
+    try{
+      if(!document.querySelector(waitFor)){
+        if(!observer){
+          observer=new MutationObserver(view)
+          observer.observe(document,{childList:true,subtree:true,attributes:true})
+        }
+        return
+      }
+    }catch{stopWaiting();return}
+  }
+  stopWaiting()
+  last=path
   send('view')
 }
 if(document.prerendering)document.addEventListener('prerenderingchange',view,{once:true})

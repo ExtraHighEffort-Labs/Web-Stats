@@ -4,20 +4,79 @@ import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
 import {randomUUID} from 'node:crypto'
 const body=readFileSync(new URL('../web/tracker.js',import.meta.url),'utf8')
-function tracker(navigator={},prerendering=false,src='https://stats.example/tracker.js',extra={},cookie=''){
+function tracker(navigator={},prerendering=false,src='https://stats.example/tracker.js',extra={},cookie='',pathname='/users/user-secret'){
  const sent=[],handlers={},attrs={routes:'/,/users/:id,/about',events:'signup',site:'2',...extra}
  const dispatch=(k,v)=>handlers[k]?.(v)
  const listen=(k,fn)=>{handlers[k]=fn}
- const location={pathname:'/users/user-secret',hostname:'news.example'}
+ const location={pathname,hostname:'news.example'}
+ let ready=false,notify
+ class MutationObserver{
+   constructor(fn){this.fn=fn}
+   observe(){notify=this.fn}
+   disconnect(){notify=null}
+ }
  const page={window:{},location,navigator,URL,crypto:{randomUUID},addEventListener:listen,
-  history:{pushState(){},replaceState(){}},document:{cookie,prerendering,addEventListener:listen,
+  history:{pushState(){},replaceState(){}},MutationObserver,document:{cookie,prerendering,addEventListener:listen,
+   querySelector(selector){if(selector==='[')throw new Error('Invalid selector');return ready},
    currentScript:{dataset:attrs,src,hasAttribute:()=>true},
    referrer:'https://google.com/users/private?click=notretained'},
   webVitals:Object.fromEntries(['LCP','INP','CLS'].map(name=>['on'+name,fn=>listen(name,fn)])),
   fetch:async(url,options)=>{sent.push({url:String(url),...options,body:JSON.parse(options.body)})}}
  runInNewContext('(()=>{'+body+'\n})()',page)
- return {page,sent,dispatch}
+ return {page,sent,dispatch,show(){ready=true;notify?.()},observing:()=>!!notify}
 }
+test('redirect shells do not create views and a rendered destination is counted once',()=>{
+ const options={waitPaths:'/,/app',waitFor:'[data-workspace]'}
+ const start=()=>tracker({},false,undefined,options,'','/')
+ const signedOut=start()
+ assert.equal(signedOut.sent.length,0)
+ signedOut.page.location.pathname='/app'
+ signedOut.page.history.replaceState()
+ assert.equal(signedOut.sent.length,0)
+ assert(signedOut.observing())
+ signedOut.page.location.pathname='/login'
+ signedOut.page.history.replaceState()
+ signedOut.show()
+ assert.equal(signedOut.sent.length,1)
+ assert(!signedOut.observing())
+ const signedIn=start()
+ signedIn.page.location.pathname='/app'
+ signedIn.page.history.replaceState()
+ signedIn.show();signedIn.show()
+ assert.equal(signedIn.sent.length,1)
+ assert(!signedIn.observing())
+ signedIn.page.history.replaceState()
+ signedIn.page.location.pathname='/app/users'
+ signedIn.page.history.pushState()
+ signedIn.page.location.pathname='/app'
+ signedIn.dispatch('popstate')
+ assert.equal(signedIn.sent.length,3)
+ assert(!JSON.stringify(signedIn.sent).includes('[data-workspace]'))
+})
+test('readiness checks respect opt-outs, exclusions and invalid selectors',()=>{
+ const options={waitPaths:'/,/app',waitFor:'[data-workspace]',exclude:'/account'}
+ const pending=tracker({},false,undefined,options,'','/app/orders')
+ pending.page.navigator.doNotTrack='1'
+ pending.show()
+ assert.equal(pending.sent.length,0)
+ const cancelled=tracker({},false,undefined,options,'','/')
+ cancelled.page.location.pathname='/account'
+ cancelled.page.history.replaceState()
+ cancelled.show()
+ assert.equal(cancelled.sent.length,0)
+ assert(!cancelled.observing())
+ const returnVisit=tracker({},false,undefined,options,'','/about')
+ for(const path of ['/account','/about']){
+   returnVisit.page.location.pathname=path
+   returnVisit.page.history.pushState()
+ }
+ assert.equal(returnVisit.sent.length,2)
+ const invalid=tracker({},false,undefined,{...options,waitFor:'['},'','/')
+ assert.equal(invalid.sent.length,0)
+ assert(!invalid.observing())
+ assert.equal(tracker({},false,undefined,options,'','/login').sent.length,1)
+ assert.equal(tracker({},false,undefined,options,'','/applet').sent.length,1)
+})
 test('tracker drops dynamic paths, unknown events, sensitive details, and duplicate navigations',()=>{
  const {page,sent,dispatch}=tracker()
  assert.equal(sent.length,1)

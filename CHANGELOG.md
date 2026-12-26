@@ -1,5 +1,9 @@
 # Changes
 
+## 0.1.0-rc.7 · Unreleased
+
+- Allow selected SPA paths to wait for rendered content before recording a pageview. Redirects through loading screens can now resolve to one counted view without delaying unrelated sites.
+
 ## 0.1.0-rc.6 · Unreleased
 
 - Keep inherited file descriptors open when a rotated access log replaces a shorter file. Replay the replacement with the existing duplicate checks.

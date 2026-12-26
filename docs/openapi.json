@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Web-Stats local API",
-    "version": "0.1.0-rc.6",
+    "version": "0.1.0-rc.7",
     "description": "Requests with session cookies require an exact matching Origin on POST. Read and ingest tokens have separate permissions. See API.md for scope, limits and measurement rules."
   },
   "servers": [
