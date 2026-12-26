@@ -6,7 +6,7 @@ See how a traffic change affected your websites. Follow a day from browser activ
 
 [Download v0.1.1](https://github.com/ExtraHighEffort-Labs/Web-Stats/releases/tag/v0.1.1) · [Try the demo](#try-it-locally) · [Verify the files](#verify-a-release) · [Report a vulnerability privately](https://github.com/ExtraHighEffort-Labs/Web-Stats/security/advisories/new)
 
-**Testing limits.** Automated browser checks covered phone-sized layouts. Testing on a physical phone and a human screen-reader review are still pending for v0.1.1. [Verification details](docs/VALIDATION.md)
+**Manual checks.** After release, the maintainer tested v0.1.1 on a physical phone and with a screen reader. Both checks passed. [Verification details](docs/VALIDATION.md)
 
 ![Overview of a synthetic website](docs/images/overview.png)
 

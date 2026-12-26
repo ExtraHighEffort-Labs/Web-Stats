@@ -4,7 +4,9 @@
 
 This release promotes the application in 0.1.0-rc.8. The production code, tracker, browser assets, tests and dependency versions are unchanged. The release updates package metadata, the image tag and label, the API version and the documentation. The benchmark figures below were measured on the candidate. They are not a separate benchmark of 0.1.1.
 
-Verify the signed checksum manifest before using the source or image. Automated browser checks covered phone-sized layouts. Testing on a physical phone and a human screen-reader review are still pending for v0.1.1. [GitHub private reporting](https://github.com/ExtraHighEffort-Labs/Web-Stats/security/advisories/new) is enabled. Verify the [signing fingerprint](https://extrahigheffort-labs.github.io/keys/web-stats-0.1.1.txt) before using the public key.
+**Manual checks · 26 December 2026.** After release, the maintainer tested v0.1.1 on a physical phone and with a screen reader. Both checks passed. These checks supplement the automated phone-sized layouts and cover the configurations tested.
+
+Verify the signed checksum manifest before using the source or image. [GitHub private reporting](https://github.com/ExtraHighEffort-Labs/Web-Stats/security/advisories/new) is enabled. Verify the [signing fingerprint](https://extrahigheffort-labs.github.io/keys/web-stats-0.1.1.txt) before using the public key.
 
 ## 0.1.0-rc.8 · 26 December 2026 UTC
 
