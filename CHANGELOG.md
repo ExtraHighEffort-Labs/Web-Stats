@@ -1,6 +1,19 @@
 # Changes
 
-## 0.1.0-rc.8 · Unreleased
+## 0.1.1 · 2026-12-26
+
+Web-Stats 0.1.1 brings the tested 0.1.0-rc.8 application to the release line with a matching source archive, Linux AMD64 image, API documentation and signed checksums.
+
+- Connect multiple websites with the browser tracker, approved Nginx access logs or both. Group known routes while masking variable paths.
+- Inspect live traffic, traffic sources, approximate countries, devices, browser errors, server response times and web vitals.
+- Configure goals, funnels, an independent uptime observer, notifications, build detection and weekly reports. Compare periods and deployments only where source coverage supports them.
+- Match closed CostWire allocations to visitor-day estimates and converted visits. Incomplete and overlapping allocations remain unavailable.
+
+### Upgrading to 0.1.1
+
+The database remains on schema 5 and the report API remains on schema 1. Existing 0.1.0-rc.8 installations can retain their accounts, collection policies, scripts and monitors. Back up first and follow [the upgrade guide](docs/OPERATIONS.md#backup-upgrade-and-recovery). Optional data sources and external monitors require configuration. The source and container do not include an IP database, credentials or site-specific settings.
+
+## 0.1.0-rc.8 · Pre-release
 
 - Group routes and record selected actions without transmitting variable URL segments, form contents or link destinations.
 - Attribute error and latency samples to a website, route and client. Add local IPv4 and IPv6 country lookup.
@@ -8,11 +21,11 @@
 - Add a write-only external observer, incident transitions and daily CostWire sync with per-converted-visit estimates.
 - Cache up to six report scopes and discard them on database changes. Schema 5 remains compatible. Existing installations retain their collection policies until configured.
 
-## 0.1.0-rc.7 · Unreleased
+## 0.1.0-rc.7 · Pre-release
 
 - Allow selected SPA paths to wait for rendered content before recording a pageview. Redirects through loading screens can now resolve to one counted view without delaying unrelated sites.
 
-## 0.1.0-rc.6 · Unreleased
+## 0.1.0-rc.6 · Pre-release
 
 - Keep inherited file descriptors open when a rotated access log replaces a shorter file. Replay the replacement with the existing duplicate checks.
 
@@ -20,20 +33,20 @@
 - See the last browser view and the latest check result by site. Missing checks remain unavailable.
 - Support operator-managed tags, opt-in and route controls, and isolated checks for designated targets.
 
-## 0.1.0-rc.5 · Unreleased
+## 0.1.0-rc.5 · Pre-release
 
 - Open log-only workspaces with multiple websites on a combined overview. Inspect request volume, server errors and traffic by site. Counts-only sites keep their HTTP data visible even without audience metrics.
 - Reduce report processing overhead and skip historical queries when opening live traffic or settings.
 - Inspect readiness, recent report timings and application errors in **Settings → Web-Stats health**. Only the owner can read these measurements.
 - Allow one trusted HTTPS parent for embedded installations. Embedding stays disabled by default.
 
-## 0.1.0-rc.4 · Unreleased
+## 0.1.0-rc.4 · Pre-release
 
 - Discover virtual hosts from Nginx configuration, review candidate sites in Settings and connect multiple hosts at once. Inventory changes cannot silently redirect existing sites to different logs.
 - Recognize dedicated combined, redacted, extended and anonymous access formats. Anonymous sites show request counts only. Shared or unsupported logs stay unconnected.
 - Run a separate importer with named read-only log descriptors on Linux. The dashboard can remain isolated from server logs. Restoring a backup removes automatic log bindings and preserves observations.
 
-## 0.1.0-rc.3 · Unreleased
+## 0.1.0-rc.3 · Pre-release
 
 - Support installation under a reverse proxy directory and optional systemd socket activation. Dashboard resources, exports and tracker submissions stay under their configured path.
 - Start the service and get an owner code with `docker compose run --rm --build setup`. Running it again preserves an existing account.

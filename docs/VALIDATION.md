@@ -1,5 +1,11 @@
 # Release verification
 
+## 0.1.1 · 26 December 2026 UTC
+
+This release promotes the application in 0.1.0-rc.8. The production code, tracker, browser assets, tests and dependency versions are unchanged. The release updates package metadata, the image tag and label, the API version and the documentation. The benchmark figures below were measured on the candidate. They are not a separate benchmark of 0.1.1.
+
+Verify the signed checksum manifest before using the source or image. Automated browser coverage does not replace human screen-reader and physical-device checks. GitHub private vulnerability reporting is pending activation.
+
 ## 0.1.0-rc.8 · 26 December 2026 UTC
 
 - A disposable Ubuntu environment with Node 24.22.3 passed 61 tests and the install, account, import, replay, upgrade, restore, password reset and report equivalence drill. Synthetic fixtures covered a full day, failed slots, manual holds, a DST transition, invalid observer batches and revised allocations.

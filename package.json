@@ -1,6 +1,6 @@
 {
   "name": "web-stats",
-  "version": "0.1.0-rc.8",
+  "version": "0.1.1",
   "private": true,
   "description": "Self-hosted web analytics and production monitoring for EffortKit",
   "author": "ExtraHighEffort Labs",

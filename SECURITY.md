@@ -2,13 +2,13 @@
 
 ## Reporting a vulnerability
 
-Once the public Web-Stats repository has private reporting enabled, use **Security → Report a vulnerability** on GitHub. Follow [GitHub’s private reporting instructions](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately). This channel is pending activation for the unpublished release candidate.
+Once the public Web-Stats repository has private reporting enabled, use **Security → Report a vulnerability** on GitHub. Follow [GitHub’s private reporting instructions](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately). This channel is pending activation. Keep vulnerability reports private.
 
 For a private evaluation build, report concerns directly to the operator who provided it. Do not post sensitive details to public issues. Include the version, impact and a minimal reproduction with synthetic data. Omit account credentials, access logs and real visitor details.
 
 ## Supported versions
 
-During evaluation, fixes target the current release candidate. Upgrade after backing up and testing a restore. No response time or long-term support commitment is advertised.
+Fixes target the current release line. Upgrade after backing up and testing a restore. No response time or long-term support commitment is advertised.
 
 ## Trust boundaries
 

@@ -5,7 +5,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts --omit=dev --no-audit --no-fund
 
 FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS runtime
-LABEL org.opencontainers.image.title="Web-Stats" org.opencontainers.image.version="0.1.0-rc.8" org.opencontainers.image.licenses="Apache-2.0"
+LABEL org.opencontainers.image.title="Web-Stats" org.opencontainers.image.version="0.1.1" org.opencontainers.image.licenses="Apache-2.0"
 RUN apk add --no-cache 'libstdc++>=15.2.0-r9' 'libgcc>=15.2.0-r9' \
     'busybox>=1.38.0-r13' 'busybox-binsh>=1.38.0-r13' 'ssl_client>=1.38.0-r13' \
     && addgroup -g 1000 node && adduser -D -u 1000 -G node node

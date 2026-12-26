@@ -1,6 +1,6 @@
 # Web-Stats API
 
-The [OpenAPI 3.1 description](openapi.json) covers the management and reporting surface. The release candidate returns report schema 1. Use the origin configured for the installation. Keep tokens in a secret store. Keep personal data out of domains, route labels, query strings and event names.
+The [OpenAPI 3.1 description](openapi.json) covers the management and reporting surface. Web-Stats 0.1.1 returns report schema 1. Use the origin configured for the installation. Keep tokens in a secret store. Keep personal data out of domains, route labels, query strings and event names.
 
 ## Check dashboard health
 

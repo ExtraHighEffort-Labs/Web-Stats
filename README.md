@@ -1,6 +1,6 @@
 # Web-Stats
 
-**ExtraHighEffort Labs · EffortKit 05 · 0.1.0-rc.8 · Unreleased source**
+**ExtraHighEffort Labs · EffortKit 05 · 0.1.1**
 
 See how a traffic change affected your websites. Follow a day from browser activity to the requests that reached your server, then check errors, conversions and deployment timing. Web-Stats runs on your own host. It does not require a hosted account.
 
@@ -43,7 +43,7 @@ openssl dgst -sha256 -verify RELEASE-KEY.pem -signature SHA256SUMS.sig SHA256SUM
 sha256sum --check SHA256SUMS
 ```
 
-The detached signature is DER-encoded ECDSA with SHA-256. Use the [release public key](RELEASE-KEY.pem) only after verifying its fingerprint. The RC2 signature covers the RC2 release files only.
+The detached signature is DER-encoded ECDSA with SHA-256. Use the [release public key](RELEASE-KEY.pem) only after verifying its fingerprint. Verify the signature and checksums supplied with version 0.1.1 before loading the image or running the source.
 
 ## Try it locally
 
@@ -70,10 +70,10 @@ Use the same data directory for setup and startup. Open [the dashboard](http://1
 
 ### Use a matching prebuilt Linux image
 
-The current development tree requires a source build. When a verified Linux x86-64 archive is available for this version, place it beside the extracted `web-stats` folder. From that folder, load the image and use the image override.
+Extract `web-stats-0.1.1.zip` next to the verified Linux AMD64 image archive. From inside the extracted `web-stats-0.1.1` folder, load the image and start setup with the image override.
 
 ```sh
-docker load --input ../web-stats-0.1.0-rc.8-linux-amd64.tar.gz
+docker load --input ../web-stats-0.1.1-linux-amd64.tar.gz
 docker compose -f compose.yaml -f compose.image.yaml run --rm --pull never setup
 ```
 
@@ -95,4 +95,4 @@ Keep the same Compose files for subsequent commands. Add `-f compose.sources.yam
 
 Use `npm ci --ignore-scripts`, then `npm test`. Browser tests need an installed matching engine and isolation. See [validation](docs/VALIDATION.md) for the tested scope. `node scripts/package.mjs` checks the release allowlist. Pass a new directory outside the source tree as its argument to write a standalone copy with SHA-256 checksums, dependency metadata and a CycloneDX inventory. Use the clean package as your build context. See [release verification](docs/VALIDATION.md) for the container and workload tests.
 
-Web-Stats is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE), [third-party notices](THIRD-PARTY-NOTICES.md) and the [security policy](SECURITY.md). This release candidate has not been published.
+Web-Stats is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE), [third-party notices](THIRD-PARTY-NOTICES.md) and the [security policy](SECURITY.md).
