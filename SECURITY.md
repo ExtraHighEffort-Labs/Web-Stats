@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Once the public Web-Stats repository has private reporting enabled, use **Security → Report a vulnerability** on GitHub. Follow [GitHub’s private reporting instructions](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately). This channel is pending activation. Keep vulnerability reports private.
+Use [Report a vulnerability](https://github.com/ExtraHighEffort-Labs/Web-Stats/security/advisories/new) to send a private report to the maintainers. Sign in to GitHub if prompted. You can also open **Security → Report a vulnerability** on the Web-Stats repository. [GitHub’s private reporting instructions](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately) explain what happens next.
 
 For a private evaluation build, report concerns directly to the operator who provided it. Do not post sensitive details to public issues. Include the version, impact and a minimal reproduction with synthetic data. Omit account credentials, access logs and real visitor details.
 

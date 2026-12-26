@@ -4,6 +4,10 @@
 
 See how a traffic change affected your websites. Follow a day from browser activity to the requests that reached your server, then check errors, conversions and deployment timing. Web-Stats runs on your own host. It does not require a hosted account.
 
+[Download v0.1.1](https://github.com/ExtraHighEffort-Labs/Web-Stats/releases/tag/v0.1.1) · [Try the demo](#try-it-locally) · [Verify the files](#verify-a-release) · [Report a vulnerability privately](https://github.com/ExtraHighEffort-Labs/Web-Stats/security/advisories/new)
+
+**Testing limits.** Automated browser checks covered phone-sized layouts. Testing on a physical phone and a human screen-reader review are still pending for v0.1.1. [Verification details](docs/VALIDATION.md)
+
 ![Overview of a synthetic website](docs/images/overview.png)
 
 ## Production insights
@@ -35,7 +39,7 @@ No API keys are required. [How measurement works](docs/MEASUREMENTS.md) explains
 
 ## Verify a release
 
-Check the public key's SHA-256 fingerprint against an independently trusted ExtraHighEffort Labs announcement. The fingerprint covers the DER-encoded SubjectPublicKeyInfo. The public key and the checksum file alone cannot prove who supplied them. Use the following commands from the directory containing the downloaded release files, then extract the ZIP. Stop if any check fails.
+Check the public key's SHA-256 fingerprint against the [ExtraHighEffort Labs signing key announcement](https://extrahigheffort-labs.github.io/keys/web-stats-0.1.1.txt). The fingerprint covers the DER-encoded SubjectPublicKeyInfo. The public key and the checksum file alone cannot prove who supplied them. Use the following commands from the directory containing the downloaded release files, then extract the ZIP. Stop if any check fails.
 
 ```sh
 openssl pkey -pubin -in RELEASE-KEY.pem -outform DER | openssl dgst -sha256

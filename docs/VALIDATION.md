@@ -4,15 +4,15 @@
 
 This release promotes the application in 0.1.0-rc.8. The production code, tracker, browser assets, tests and dependency versions are unchanged. The release updates package metadata, the image tag and label, the API version and the documentation. The benchmark figures below were measured on the candidate. They are not a separate benchmark of 0.1.1.
 
-Verify the signed checksum manifest before using the source or image. Automated browser coverage does not replace human screen-reader and physical-device checks. GitHub private vulnerability reporting is pending activation.
+Verify the signed checksum manifest before using the source or image. Automated browser checks covered phone-sized layouts. Testing on a physical phone and a human screen-reader review are still pending for v0.1.1. [GitHub private reporting](https://github.com/ExtraHighEffort-Labs/Web-Stats/security/advisories/new) is enabled. Verify the [signing fingerprint](https://extrahigheffort-labs.github.io/keys/web-stats-0.1.1.txt) before using the public key.
 
 ## 0.1.0-rc.8 · 26 December 2026 UTC
 
 - A disposable Ubuntu environment with Node 24.22.3 passed 61 tests and the install, account, import, replay, upgrade, restore, password reset and report equivalence drill. Synthetic fixtures covered a full day, failed slots, manual holds, a DST transition, invalid observer batches and revised allocations.
 - Isolated Chromium 159.0.8154.6, WebKit 27.2 and Firefox 159.0 passed the navigation, export and mobile exercises. The 17 automated axe checks per engine included daily verification, error investigation and route categories. Physical devices, Safari and human screen reader assessment remain separate checks.
-- Compose 2.40.3 exercised a new owner, an existing owner, a schema 3 upgrade, restricted containers, proxy cookies, backup, recovery to a clean volume, old session rejection and original-volume restart. The AMD64 image archive reloaded under the same image ID. An npm audit and Trivy 0.77.0 with a freshly downloaded database reported no known findings in the packages they detected. Trivy could not confirm Alpine 3.25 lifecycle status. Recheck before release.
+- Compose 2.40.3 exercised a new owner, an existing owner, a schema 3 upgrade, restricted containers, proxy cookies, backup, recovery to a clean volume, old session rejection and original-volume restart. The AMD64 image archive reloaded under the same image ID. An npm audit and Trivy 0.77.0 with a freshly downloaded database reported no known findings in the packages they detected. Trivy could not confirm the Alpine 3.25 support lifecycle. We checked the [Alpine release list](https://alpinelinux.org/releases/) separately on December 26, 2026.
 - On the synthetic six-day workload, five reports over one million facts took 1,559, 1,531, 1,435, 1,421 and 1,446 ms. Cold import took 32,194 ms and replay took 277 ms. On a separate 100,000-view loopback workload, 30 reads had a p95 of 129 ms and 60 writes a p95 of 4 ms. These are local results on an AMD Ryzen 7 7800X3D under WSL2. They are not production capacity guarantees.
-- Public distribution remains gated on release authorization, verification of the public security reporting channel, trusted signing fingerprint distribution and manual accessibility review. No public repository settings are required for private evaluation.
+- This candidate preceded the release. See the v0.1.1 section above for the current testing limits and reporting channel.
 
 ## Nginx discovery in 0.1.0-rc.4
 
@@ -125,4 +125,4 @@ Set `WS_TEST_SUBPATH=1` to exercise dashboard and API traffic behind a simulated
 
 RC2 addresses the independent RC1 source review with regression tests for account recovery, delivery IDs, multi-day reconciliation, counts-only filters, rate-limit expiry, proxy trust, logout and credential display. This is a code review, not security certification. Use the [signature verification procedure](../README.md#verify-a-release) and check the signing fingerprint through a trusted publisher channel.
 
-Before public distribution, complete the physical-device and human assistive-technology review. Enable and verify [GitHub private reporting](../SECURITY.md) when the clean public repository is authorized. Validate representative traffic before making field-accuracy claims and test actual workloads before setting capacity targets. Publication and production changes require separate authorization.
+For v0.1.1, the physical-device and human assistive-technology checks were deferred. For future releases, complete those reviews and verify [private reporting](../SECURITY.md) before distribution. Validate representative traffic before making field-accuracy claims and test actual workloads before setting capacity targets. Publication and production changes require separate authorization.
