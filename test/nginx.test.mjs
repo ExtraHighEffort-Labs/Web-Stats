@@ -9,7 +9,7 @@ import {database,eraseSite,restore,snapshot} from '../src/store.mjs'
 import {connectNginx,discoverNginx,readCatalog,nginxStatus} from '../src/nginx.mjs'
 import {collectNginx,ready,inheritedLogs} from '../src/jobs.mjs'
 import {report} from '../src/reports.mjs'
-import {logFact} from '../src/collect.mjs'
+import {logFact,importLog} from '../src/collect.mjs'
 import {httpService,issueSetup} from '../src/server.mjs'
 import {token} from '../src/core.mjs'
 
@@ -130,6 +130,24 @@ test('dedicated log ingestion, append, rotation, anonymous timing, privacy and r
  await restore(backup,recovered)
  const r=database(recovered)
  try{assert.equal(r.meta('nginx:1'),undefined)}finally{r.close()}
+})
+test('a longer replacement of an inherited rotation keeps its descriptor open for replay',async t=>{
+ const {s,connect,dir}=fixture(t)
+ connect(['shop.example'])
+ const name=join(dir,'shop.log.1')
+ const rotated=async rows=>{
+   writeFileSync(name,rows)
+   const fd=openSync(name,'r')
+   try{return await importLog(s,1,name,{now,fd,format:'combined'})}
+   finally{closeSync(fd)}
+ }
+ assert.equal((await rotated(line.repeat(800))).inserted,800)
+ const next=line.replace('14:59:55','14:59:56').repeat(2400)
+ const replay=await rotated(next)
+ assert.equal(replay.inserted,2400)
+ assert.equal((await rotated(next)).inserted,0)
+ assert.equal((await rotated(line)).duplicates,1)
+ assert.equal(s.db.prepare('SELECT count(*) n FROM facts').get().n,3200)
 })
 test('collector can read only the supplied descriptor set with no log directory access',async t=>{
  const {dir,s,cfg,connect}=fixture(t)

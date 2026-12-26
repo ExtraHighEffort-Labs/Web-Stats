@@ -2,6 +2,8 @@
 
 ## 0.1.0-rc.6 · Unreleased
 
+- Keep inherited file descriptors open when a rotated access log replaces a shorter file. Replay the replacement with the existing duplicate checks.
+
 - Switch between server logs and browser activity on dual-source sites, with matching live results and exports.
 - See the last browser view and the latest check result by site. Missing checks remain unavailable.
 - Support operator-managed tags, opt-in and route controls, and isolated checks for designated targets.

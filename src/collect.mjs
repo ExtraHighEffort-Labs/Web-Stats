@@ -201,9 +201,9 @@ export async function importLog(s,id,path,{now=Date.now(),refresh=false,format='
     // Retry previously rejected input once after the parser upgrade. Existing
     // observations use the same dedupe key and remain unchanged.
     const tail=checkpoint?.tail&&JSON.parse(checkpoint.tail)
-    const useCheckpoint=!refresh&&tail&&checkpoint.offset>0&&(!checkpoint.rejected||tail[2]===3)
+    const useCheckpoint=!refresh&&tail&&checkpoint.offset>0&&(gzip||checkpoint.offset<=start.size)&&(!checkpoint.rejected||tail[2]===3)
     let prefix=useCheckpoint?checkpoint.offset:0,carry=Buffer.alloc(0)
-    let matched=!prefix,read=0
+    let matched=!prefix,replaced=false,read=0
     const options={start:0,end:start.size-1,autoClose:false}
     const input=fh?fh.createReadStream(options):createReadStream(null,{...options,fd})
     const stream=gzip?input.pipe(createGunzip()):input
@@ -211,6 +211,9 @@ export async function importLog(s,id,path,{now=Date.now(),refresh=false,format='
     for await(const bytes of stream){
       read+=bytes.length
       requireThat(read<=4*1024**3,'Split input into smaller files')
+      // Returning early from a stream iterator destroys it, closing even a
+      // borrowed descriptor. Drain the bounded input before replaying from zero.
+      if(replaced)continue
       const chunk=carry.length?Buffer.concat([carry,bytes]):bytes
       let from=0,end=0
       while((end=chunk.indexOf(10,from))!==-1){
@@ -221,7 +224,7 @@ export async function importLog(s,id,path,{now=Date.now(),refresh=false,format='
         if(!matched){
           if(offset<prefix)continue
           matched=offset===prefix&&mac(s.secret,digest.copy().digest('hex'))===checkpoint.anchor
-          if(!matched)break
+          if(!matched){replaced=true;break}
           stats.rejected=checkpoint.rejected
           const [last,counts]=tail
           lastStamp=last;occurrences=new Map(counts)
@@ -231,7 +234,7 @@ export async function importLog(s,id,path,{now=Date.now(),refresh=false,format='
         if(batch.length>=2000&&!gzip)commit()
         if(gzip)requireThat(batch.length<=250000,'Split compressed input into smaller files')
       }
-      if(!matched&&offset>=prefix)break
+      if(replaced)continue
       carry=chunk.subarray(from)
       requireThat(carry.length<=65536,'Unbounded log line')
     }
