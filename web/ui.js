@@ -117,7 +117,16 @@ async function api(path,body){
  if(payload==null&&r.status!==204)throw Error('Unexpected server response. Try again.')
  return payload
 }
-const endpoint=()=>new URLSearchParams({site:S.site||'all',from:iso(S.from),to:iso(S.to),window:S.window,deployment:S.deployment,definition:S.definition||'',...(isReport()?S.filters:{})})
+function sourceChoice(){
+ if(account?.synthetic)return null
+ if(!['overview','pages','audience','sources','live'].includes(S.screen))return null
+ const rows=selected()?[selected()]:siteList
+ if(!rows.some(a=>a.mode==='both'))return null
+ return {logs:rows.filter(a=>a.mode!=='browser').length,browser:rows.filter(a=>a.mode!=='logs').length}
+}
+const scopeParams=()=>({site:S.site||'all',...(sourceChoice()?{audience:S.audience}:{})})
+const liveEndpoint=()=>pageAPI+'live?'+new URLSearchParams(scopeParams())
+const endpoint=()=>new URLSearchParams({...scopeParams(),from:iso(S.from),to:iso(S.to),window:S.window,deployment:S.deployment,definition:S.definition||'',...(isReport()?S.filters:{})})
 function login(setup,demo){
  sessionEpoch++;pending++;active=false;D=L=diagnostics=null;siteList=[];sites=[];account=null;owner=false
  dismissPicker()
@@ -158,7 +167,8 @@ async function start(){
   for(const site of siteList)sites[site.id]=site.host
   today=ordinal(account.today)
   const to=account.synthetic?today-1:today
-  const fleet=siteList.length>1&&siteList.every(a=>a.mode==='logs')
+  const fleet=siteList.length>1&&siteList.every(a=>a.mode==='logs'||a.nginx)
+  S.audience=fleet?'logs':'browser'
   Object.assign(S,{site:fleet?0:siteList[0]?.id||0,from:to-29,to,screen:'overview',filters:{},metric:0,deployment:'',definition:'',paused:false})
   await refresh()
  }catch(e){showFailure(e)}
@@ -178,12 +188,12 @@ async function refresh(action='',navigate=false,source=action){
    setSites(info);diagnostics=health
   }else if(!siteList.length){D=null;L=null}
   else if(S.screen==='live'){
-   const live=await api(pageAPI+'live?site='+(S.site||'all'))
+   const live=await api(liveEndpoint())
    if(revision!==pending)return
    L=live
   }
   else{
-   const [data,live]=await Promise.all([api(pageAPI+'report?'+endpoint()),S.screen==='overview'?api(pageAPI+'live?site='+(S.site||'all')):null])
+   const [data,live]=await Promise.all([api(pageAPI+'report?'+endpoint()),S.screen==='overview'?api(liveEndpoint()):null])
    if(revision!==pending)return
    D=data;L=live
   }
@@ -265,6 +275,8 @@ function rail(mobile=false){
 }
 function header(){
  const active=Object.keys(S.filters).length
+ const counts=sourceChoice()
+ const selector=counts?tabs('audienceSource',Object.entries(counts).map(([k,n])=>[k,(k==='logs'?'Server logs':'Browser')+(S.site?'':' · '+n)]),S.audience):''
  const action=dates()&&!isEmpty()?`
  ${btn('dates',icon('calendar')+(S.to===today&&length()===1?'Today':range(S.from,S.to))+icon('down',14),'btn',pickerAttrs('report-picker'))}
  ${isReport()?btn('filter',icon('filter')+'Filter'+(active?' ('+active+')':''),'btn',pickerAttrs('report-picker')):''}
@@ -272,7 +284,7 @@ function header(){
  ${btn('export',icon('export')+'<span>Export</span>','primary','aria-label="Export report" '+pickerAttrs('export-menu'))}`
  : S.screen==='live'&&!isEmpty()?btn('pause',icon(S.paused?'play':'pause')+(S.paused?'Resume':'Pause')):S.screen==='settings'&&owner&&!account.synthetic?btn('add',icon('plus')+'Add website','primary'):S.screen==='alerts'&&selected()&&owner?btn('newrule',icon('settings')+'Edit rules','primary'):''
  return `<header class="between title wrap"><div class="row"><h1>${screens[S.screen]}</h1>
- ${S.screen==='overview'&&!isEmpty()?routeBtn('live',liveStatus(),'live'):''}</div>${action?`<div class="actions">${action}</div>`:''}</header>`
+ ${S.screen==='overview'&&!isEmpty()?routeBtn('live',liveStatus(),'live'):''}</div>${selector}${action?`<div class="actions">${action}</div>`:''}</header>`
 }
 const box=(title,action,body)=>`<section class="box"><div class="boxhead"><h2>${title}</h2>${action}</div>${body}</section>`
 const pad=body=>`<div class="pad">${body}</div>`
@@ -458,7 +470,7 @@ probe.innerHTML=`<g class="cursor-x">
 }
 const sign=n=>n>0?'+'+fmt(n):n<0?'−'+fmt(Math.abs(n)):'0'
 const sectionLink=(label,key)=>`<h2>${btn('go:'+key,label+markArrow(),'titlelink')}</h2>`
-const tabs=(prefix,items,selected)=>`<div class="pills" role="group" aria-label="${prefix==='inbox'?'Alert status':'Breakdown'}">${items.map(([key,name])=>btn(prefix+':'+key,name,'',press(key===selected))).join('')}</div>`
+const tabs=(prefix,items,selected)=>`<div class="pills" role="group" aria-label="${prefix==='inbox'?'Alert status':prefix==='audienceSource'?'Audience source':'Breakdown'}">${items.map(([key,name])=>btn(prefix+':'+key,name,'',press(key===selected))).join('')}</div>`
 function ranks(k,title,max=20,slot=''){
  const goals=D.measurement.audience!=='logs'
  const {field,asc}=sorts[k]||{field:'visits',asc:false}
@@ -539,6 +551,12 @@ function conversion(){
  return `<section class="data-block" data-section="conversion"><div class="subhead">${sectionLink('Conversion path','funnel')}<small>30 min · ordered</small></div>${content}${routeBtn('goals',esc(titledGoal())+' · goal '+icon('arrow',14),'more')}</section>`
 }
 function portfolio(){
+ if(D.measurement.audience==='browser'&&D.sites.every(a=>a.origin||siteList.find(x=>x.id===a.id)?.nginx)){
+   return box('Websites','<small>Browser measurements</small>',table('Browser activity',
+     ['Website','Pageviews','Visitor-days · est.','Exceptions'],
+     [...D.sites].sort((a,b)=>(b.views??-1)-(a.views??-1)).map(a=>[
+       btn('site:'+a.id,mark(a.id)+esc(a.host),'rowbtn'),fmt(a.views),fmt(a.visitors),fmt(a.errors)])))
+ }
  if(D.measurement.audience==='logs'){
   const rows=[...D.sites].sort((a,b)=>(b.origin?.requests??-1)-(a.origin?.requests??-1))
   return box('Websites','<small>By request volume · all traffic</small>',table('Websites',
@@ -568,6 +586,18 @@ function health(){
 }
 const uptimeText=v=>v==null?'—':v.toFixed(3)+'%'
 const msText=v=>v==null?'—':fmt(v)+' ms'
+function latestChecks(probes){
+ if(!probes.length||account.synthetic)return ''
+ const state=p=>p.paused?'Paused':!p.last?'Pending':p.stale?'Stale':p.last.ok?'Up':'Down'
+ const priority={Down:0,Stale:1,Pending:2,Paused:3,Up:4}
+ const rows=[...probes].sort((a,b)=>priority[state(a)]-priority[state(b)]||(b.last?.ms||0)-(a.last?.ms||0))
+ const up=rows.filter(p=>state(p)==='Up').length
+ return box('Latest checks · '+up+' of '+rows.length+' up',btn('refreshChecks','Refresh','plain'),
+   table('Latest checks',['Website','State','Last HTTP','Time','Check slot'],rows.map(p=>[
+     btn('site:'+p.site,esc(sites[p.site]),'rowbtn'),state(p),p.last?.code||'—',
+     p.last?.code?msText(p.last.ms):'—',stampTime(p.last?.at)]))+
+   '<small>Latest scheduled checks, independent of the date range. Availability requires a complete period.</small>')
+}
 function monitor(){
  const m=D.monitoring,p=m.summary
  const max=Math.max(1,...m.daily.map(a=>a.p95||0))
@@ -593,6 +623,7 @@ function monitor(){
  </section>
  <div class="between wrap sitewide"><small>${fmt(p.checks)} observed · ${fmt(p.scheduled)} scheduled · ${esc(account.zone)}${m.probes.length?' · Local probe':''}${m.probes.some(x=>x.paused)?' · Checks paused':''}${!D.synthetic&&m.probes.some(x=>!x.paused&&x.stale)?' · Missing recent checks':''}</small>${btn('method','Method '+icon('info',13),'plain')}</div>
  ${owner&&!account.synthetic&&selected()?`<div class="between wrap uptime-action"><b>${esc(selected().host)}</b>${btn('uptime:'+S.site,icon('monitor')+'Uptime checks')}</div>`:''}
+ ${latestChecks(m.probes)}
  ${maintenanceView(m)}
  <div class="mon-columns"><section class="deployment"><div class="mon-head"><h2>Deployment impact</h2>${controls}</div>${impact}
  <p class="meta">Equal windows around release time. Timing alone cannot establish cause.</p></section>
@@ -1057,7 +1088,7 @@ function workspaceHealth(){
   row('Web-Stats HTTP 5xx','Since '+stampTime(started)+(lastFailure?' · Last '+stampTime(lastFailure):''),fmt(failures))))
 }
 function settings(){
- const rows=siteList.map(a=>row(esc(a.host),`#${a.id} · ${a.mode} · ${a.privacy} · ${a.latest?'Last event '+stampTime(a.latest):'Waiting for data'}${a.nginx||a.collector?' · Log import '+esc(logState(a))+(a.collector?.rejected?' · '+a.collector.rejected+' rejected':''):''}${a.probe?' · '+(a.probe==='ok'?'Check recorded':'Checks '+a.probe):''}${a.delivery?' · Webhook · '+(a.delivery.pending-a.delivery.failed)+' pending · '+a.delivery.failed+' failed':''}`,
+ const rows=siteList.map(a=>row(esc(a.host),`#${a.id} · ${a.mode} · ${a.privacy} · ${a.mode!=='logs'?(a.browserAt?'Last pageview '+stampTime(a.browserAt):'Waiting for pageviews'):a.latest?'Last request '+stampTime(a.latest):'Waiting for data'}${a.nginx||a.collector?' · Log import '+esc(logState(a))+(a.collector?.rejected?' · '+a.collector.rejected+' rejected':''):''}${a.probe?' · '+(a.probe==='ok'?'Check recorded':'Checks '+a.probe):''}${a.delivery?' · Webhook · '+(a.delivery.pending-a.delivery.failed)+' pending · '+a.delivery.failed+' failed':''}`,
   `<div class="row wrap">${btn('instructions:'+a.id,'Setup')}${owner&&!account.synthetic?btn('coverage:'+a.id,'Coverage','plain'):''}${owner?btn('config:'+a.id,'Configure','plain'):''}</div>`)).join('')
  return `<div class="settings-list stack">${workspaceHealth()}${box('Websites',discoverButton()||(owner&&!account.synthetic?btn('add',icon('plus')+'Add website','plain'):''),pad(rows||'<small>No sites configured</small>'))}
  ${box('Account','',pad(row(esc(account.login),owner?'Owner':'Single-site reader',btn('logout','Sign out'))+
@@ -1110,7 +1141,7 @@ function instructions(id,monitorOnly=false){
  const config={sources:[{host:a.host,log:a.host+'.log'}]}
  const step=(name,title,body)=>`<section class="setup-step"><h3>${icon(name)}${title}</h3>${body}</section>`
  const local=location.protocol!=='https:'
- const tracking=script?step('code','Install the script',`
+ const tracking=script&&a.browserProxy?step('code','Browser tracking','<p>Your reverse proxy supplies the script. Check for incoming pageviews below. Do not install a second copy.</p>'):script?step('code','Install the script',`
   <p>Paste this once inside the shared <code>&lt;head&gt;</code> after any required consent.</p>
   ${local?'<p class="setup-warning">Local preview only. For public visitors, set WS_ORIGIN to your HTTPS analytics address and reopen Setup there.</p>':''}
   <pre id="install-code" tabindex="0">${esc(trackerTag(a))}</pre>
@@ -1172,7 +1203,7 @@ function showSignals(a,info,monitorOnly){
  const arrival=at=>recent(at)?'Received · '+stampTime(at):at?'Last seen '+stampTime(at):'Waiting for data'
  if(!monitorOnly&&a.mode!=='logs'){
   add('Browser pageview',arrival(browserAt),recent(browserAt)?'good':'')
-  if(!recent(browserAt))tips.push('Visit the site after adding the script. Consent, privacy settings or blockers can prevent collection.')
+  if(!recent(browserAt))tips.push('Visit a tracked page. Consent, privacy settings or blockers can prevent collection.')
  }
  if(!monitorOnly&&a.mode!=='browser'){
   add('Server request',arrival(logsAt),recent(logsAt)?'good':'')
@@ -1624,6 +1655,8 @@ if(k==='retry'){await start();return}
   case 'go':S.screen=v;navigate=true;break
   case 'site':S.site=Number(v);S.metric=0;S.definition='';if(S.screen!=='monitor')S.screen='overview';S.filters={};S.deployment='';navigate=true;break
   case 'diagnostics':break
+  case 'audienceSource':S.audience=v;S.filters={};S.definition='';S.metric=0;break
+  case 'refreshChecks':break
   case 'metric':S.metric=Number(v);focus='metrics';break
   case 'by':case 'geo':detail[k]=v;updateRank(button,k,v,action);return
   case 'mix':detail.mix=v;selectTraffic(v);return
@@ -1676,7 +1709,7 @@ setInterval(async()=>{
  const revision=pending
  polling=true
  try{
-  const data=await api(pageAPI+'live?site='+(S.site||'all'))
+  const data=await api(liveEndpoint())
   if(revision!==pending||!active)return
   L=data
   if(S.screen==='live'&&!S.paused)updateLive()

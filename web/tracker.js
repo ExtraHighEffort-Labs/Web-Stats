@@ -1,13 +1,27 @@
 'use strict'
 const script=document.currentScript
-if(!script||!script.dataset.site||window.webStats||navigator.globalPrivacyControl||navigator.doNotTrack==='1')return
+if(!script||!script.dataset.site||window.webStats||typeof globalThis.crypto?.randomUUID!=='function'||typeof fetch!=='function')return
+const excluded=(script.dataset.exclude||'').split(',').filter(Boolean).map(x=>x.toLowerCase())
+function permitted(){
+  if(navigator.globalPrivacyControl||navigator.doNotTrack==='1')return false
+  const current=location.pathname.toLowerCase()
+  if(excluded.some(p=>current===p||current.startsWith(p+'/')))return false
+  const consent=script.dataset.consent
+  if(consent!==undefined){
+    // Compare only the site's explicit consent marker. Never copy it to an event.
+    try{return /^[\w-]+=[\w.-]+$/.test(consent)&&document.cookie.split(';').some(c=>c.trim()===consent)}
+    catch{return false}
+  }
+  return true
+}
+if(!permitted())return
 const target=new URL('collect/'+encodeURIComponent(script.dataset.site),script.src)
 const routes=(script.dataset.routes||'/').split(',')
 const events=(script.dataset.events||'').split(',').filter(Boolean)
 const campaigns=(script.dataset.campaigns||'').split(',').filter(Boolean)
 const sources=['google.com','bing.com','github.com','news.ycombinator.com','linkedin.com','reddit.com','duckduckgo.com',...(script.dataset.referrers||'').split(',').filter(Boolean)]
 let ref=''
-try{
+if(script.dataset.source!=='off'&&document.referrer)try{
   const host=new URL(document.referrer).hostname.replace(/^www\./,'')
   const match=sources.find(d=>host===d||host.endsWith('.'+d))
   ref='https://'+(host===location.hostname.replace(/^www\./,'')?location.hostname:match||'referral.invalid')
@@ -20,7 +34,7 @@ function safePath(){
   })||'(other)'
 }
 function send(kind,name,value){
-  if(document.prerendering||navigator.globalPrivacyControl||navigator.doNotTrack==='1')return
+  if(document.prerendering||!permitted())return
   const data={kind,name,value,id:crypto.randomUUID(),path:safePath(),ref}
   if(campaigns.length){
     const tag=new URLSearchParams(location.search).get('utm_campaign')

@@ -50,7 +50,7 @@ export function probeSettings(s,site,sources){
 export function setProbe(s,id,sources,data,now){
   requireThat(!s.demo,'Demo is isolated',403)
   requireThat(typeof data.enabled==='boolean'&&Object.keys(data).every(k=>['site','enabled','path','seconds'].includes(k)),'Choose whether to enable uptime checks.')
-  transaction(s.db,()=>{
+  const save=()=>{
     const previous=probeSettings(s,s.site(id),sources)
     requireThat(previous.source==='dashboard','This check is managed in the collector file.',409)
     const path=probePath(data.path===undefined?previous.path:data.path)
@@ -60,7 +60,8 @@ export function setProbe(s,id,sources,data,now){
     if(data.enabled)startChecks(s,id,now,seconds)
     s.set('uiProbe:'+id,JSON.stringify({enabled:data.enabled,path,seconds,generation:token()}))
     s.set('probe:'+id,data.enabled?'pending':'paused')
-  })
+  }
+  return s.db.isTransaction?save():transaction(s.db,save)
 }
 export function connection(s,site,sources,now){
   const {id,mode}=site
@@ -180,8 +181,9 @@ export function monitoring(s,sites,dates,now,query){
     if(schedule){
       const last=db.prepare('SELECT at,code,ms,ok FROM checks WHERE site=? ORDER BY at DESC LIMIT 1').get(id)
       maintenance.push(...db.prepare('SELECT * FROM maintenance WHERE site=? AND end>? AND (start<? OR end>?) ORDER BY start LIMIT 100').all(id,Math.min(now,start),end,now))
-      probes.push({site:id,location:'local host',...schedule,last:last??null,paused:s.meta('probe:'+id)==='paused',
-        stale:!last||now-last.at>=2*schedule.interval})
+      const status=s.meta('probe:'+id)
+      probes.push({site:id,location:'local host',...schedule,last:last??null,paused:status==='paused',
+        stale:!!(status&&status!=='ok')||!last||last.at>now||now-last.at>=2*schedule.interval})
     }
     history.push(...db.prepare('SELECT * FROM incidents WHERE site=? AND started<? AND (recovered IS NULL OR recovered>=?) ORDER BY started DESC LIMIT 100').all(id,end,start))
     alerts.push(...db.prepare('SELECT * FROM incidents WHERE site=? AND recovered IS NULL ORDER BY started DESC').all(id))

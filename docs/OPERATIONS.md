@@ -4,6 +4,10 @@ Use one service instance and one local filesystem per database. Keep the data di
 
 ## Settings
 
+An operator that supplies the script from each site's own reverse proxy can list those exact hosts in the optional `browserHosts` array in the JSON configuration. This updates the setup instructions only. Use the same domain as the page to serve the script and the relative collection path. Permit only the fixed site ID, pass the actual Origin and privacy headers, strip credentials and keep management routes private.
+
+For checks performed in a separate network boundary, an operator can mark an explicit probe in the sources file with `"externalProbe": true`. The built-in worker skips that target. An operator-supplied runner must call `checkSites(store, sources, Date.now(), transport, {external:true})` on schedule. It receives only the designated file targets. The transport must enforce a fixed destination list, verify TLS and return the status code and elapsed milliseconds as `{code, ms}`. Missing results leave gaps and fail readiness. Dashboard checks cannot enable external targets.
+
 For a fresh Docker installation use `docker compose run --rm --build setup`. This starts the service and waits for its health check. A short-lived container shares the data volume, has no network and prints the dashboard address and first owner code to the terminal with Docker log storage disabled. Avoid recording terminal output. To replace an expired code before creating an account, run `docker compose run --rm setup`. Older codes expire immediately on replacement. An existing owner is unaffected.
 
 | Variable | Default | Meaning |

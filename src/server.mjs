@@ -112,7 +112,7 @@ export function rateLimits(now,capacity=10000){
   return {allow,sweep}
 }
 
-export function httpService(s,{origin,frameOrigin,now=Date.now,proxy=false,geo=false,sources=[],catalog,readReport,ready=()=>true}={}){
+export function httpService(s,{origin,frameOrigin,now=Date.now,proxy=false,geo=false,browserHosts=[],sources=[],catalog,readReport,ready=()=>true}={}){
   const base=new URL(origin)
   requireThat(base.origin===origin&&['http:','https:'].includes(base.protocol),'Configure an exact origin without a trailing slash.')
   requireThat(base.protocol==='https:'||['localhost','127.0.0.1','[::1]'].includes(base.hostname),'Use HTTPS outside loopback.')
@@ -228,7 +228,7 @@ export function httpService(s,{origin,frameOrigin,now=Date.now,proxy=false,geo=f
         return ok({started,at:current,ready:ready(current),failures,lastFailure,
           reports:{n:durations.length,p50:percentile(durations,.5),p95:percentile(durations,.95),slow:durations.filter(ms=>ms>=500).length}})
       }
-      if(path==='/api/v1/sites')return ok({sites:listSites(s,auth.site),nginx:!!catalog&&owner&&!s.demo,browserAddress:proxy||s.demo,role:auth.role,login:auth.login,zone:s.cal.zone,today:s.cal.day(current),synthetic:s.demo})
+      if(path==='/api/v1/sites')return ok({sites:listSites(s,auth.site,browserHosts),nginx:!!catalog&&owner&&!s.demo,browserAddress:proxy||s.demo,role:auth.role,login:auth.login,zone:s.cal.zone,today:s.cal.day(current),synthetic:s.demo})
       if(path==='/api/v1/nginx'){
         requireThat(owner&&!s.demo,'Owner only outside the demo',403)
         allow('report',auth.digest,120,60000)
@@ -249,7 +249,7 @@ export function httpService(s,{origin,frameOrigin,now=Date.now,proxy=false,geo=f
           WHERE d.sequence>? AND (? IS NULL OR i.site=?) ORDER BY d.sequence LIMIT 100`).all(after,site,site)
         return ok({transitions,next:transitions.at(-1)?.sequence??after,synthetic:s.demo})
       }
-      if(path==='/api/v1/live')return ok(live(s,auth.site,query.site,current))
+      if(path==='/api/v1/live')return ok(live(s,auth.site,query.site,current,query.audience))
       if(path==='/api/v1/report'||path==='/api/v1/export'){
         allow('report',auth.digest||req.headers.authorization,120,60000)
         const before=performance.now()

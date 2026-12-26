@@ -1,5 +1,7 @@
 # How to read the numbers
 
+On sites with their own consent controls, `data-consent="analytics=v1.granted"` requires that exact existing cookie value at initialization and before each event. It never writes a cookie or sends the marker. After granting consent, load the script or reload the page. Use `data-source="off"` to omit referral attribution and `data-exclude="/account,/unsubscribe"` to skip paths and their subpaths, including client-side navigation. Omit the script entirely on sensitive pages.
+
 The demo is generated. In a normal installation every number starts from an accepted observation or an explicit allocation. A dash in the dashboard, `null` in JSON and **Unavailable** in a CSV indicate missing or inapplicable evidence. A positive count with partial coverage is a count of observations received so far. A zero with partial coverage does not establish that an event never happened.
 
 ## Choose the source

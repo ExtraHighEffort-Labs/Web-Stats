@@ -126,7 +126,7 @@ async function main(){
     requireThat(['127.0.0.1','0.0.0.0'].includes(host),'Invalid bind address')
     requireThat(host!=='0.0.0.0'||env.WS_CONTAINER==='1'||origin.startsWith('https://'),'Use HTTPS with a public bind.')
     s.ranges=vendorRanges(cfg.vendors)
-    const server=httpService(s,{origin,frameOrigin:env.WS_FRAME_ORIGIN,sources:cfg.sources,catalog:cfg.catalog,proxy:env.WS_TRUST_PROXY==='1',geo:env.WS_COUNTRY==='1',ready:now=>reports.available()&&ready(s,cfg,now),readReport:(...args)=>reports.read(...args)})
+    const server=httpService(s,{origin,frameOrigin:env.WS_FRAME_ORIGIN,browserHosts:cfg.browserHosts,sources:cfg.sources,catalog:cfg.catalog,proxy:env.WS_TRUST_PROXY==='1',geo:env.WS_COUNTRY==='1',ready:now=>reports.available()&&ready(s,cfg,now),readReport:(...args)=>reports.read(...args)})
     const reports=reader(file,options,()=>{
       if(!closing){console.error('Report service stopped. Restart required.');process.exitCode=1;stop()}
     })

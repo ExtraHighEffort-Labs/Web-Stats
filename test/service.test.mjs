@@ -313,6 +313,48 @@ test('setup reports each source independently and demo never schedules a check',
  assert.throws(()=>setProbe(normal,site.id,file,{enabled:false},now),/collector file/)
  assert.equal(status().browserAt,now-360000)
 })
+test('an isolated runner only gets operator-selected targets, and missing samples fail readiness',async t=>{
+ const dir=temp(t,()=>s.close()),s=database(join(dir,'external.sqlite'))
+ const a=s.add({host:'private.example'}),b=s.add({host:'public.example'})
+ const sources=[{host:a.host,probe:'/health',seconds:60,externalProbe:true}]
+ assert.throws(()=>transaction(s.db,()=>{
+   setProbe(s,b.id,sources,{site:b.id,enabled:true,path:'/',seconds:60},now)
+   setProbe(s,a.id,sources,{site:a.id,enabled:true,path:'/',seconds:60},now)
+ }),/managed/)
+ assert.equal(s.meta('uiProbe:'+b.id),undefined)
+ assert.equal(s.db.prepare('SELECT count(*) n FROM monitors').get().n,0)
+ transaction(s.db,()=>setProbe(s,b.id,sources,{site:b.id,enabled:true,path:'/',seconds:60},now))
+ assert.throws(()=>setProbe(s,a.id,sources,{site:a.id,enabled:true,path:'/other'},now))
+ const called=[]
+ const transport=async(h,p)=>{called.push([h,p]);return {code:200,ms:17}}
+ await checkSites(s,sources,now,transport)
+ assert.deepEqual(called,[[b.host,'/']])
+ assert.equal(ready(s,{sources},now),false)
+ await checkSites(s,sources,now,transport,{external:true})
+ await checkSites(s,sources,now+2,transport,{external:true})
+ assert.deepEqual(called,[[b.host,'/'],[a.host,'/health']])
+ assert.equal(ready(s,{sources},now),true)
+ await checkSites(s,sources,now+120000,transport)
+ assert.equal(ready(s,{sources},now+120000),false)
+ await assert.rejects(checkSites(s,sources,now,undefined,{external:true}))
+})
+test('audience reports and live counts never add browser pageviews to document requests',t=>{
+ const dir=temp(t,()=>s.close()),s=database(join(dir,'split.sqlite'))
+ const a=s.add({host:'both.example',mode:'both'}),b=s.add({host:'logs.example'})
+ const at=now-1000
+ for(const [site,kind,dedupe]of [[a.id,'view','a'],[a.id,'document','b'],[b.id,'document','c']])
+   s.write({site,kind,dedupe,at,class:'likely',src:'Direct',country:'DE',device:'Phone',browser:'Firefox',path:'/'})
+ for(const [audience,n]of [['browser',1],['logs',2]]){
+   const r=report(s,null,{audience},now)
+   assert.equal(r.stats.views,n)
+   assert.equal(r.sites.length,n)
+   assert.equal(live(s,null,'all',now,audience).views,n)
+   assert.equal(r.measurement.audience,audience)
+ }
+ assert.throws(()=>report(s,b.id,{audience:'browser'},now))
+ assert.throws(()=>report(s,null,{audience:'invalid'},now))
+ assert.equal(s.site(a.id).mode,'both')
+})
 test('rate windows expire when quiet and a full collection budget cannot lock out users',()=>{
  let time=now
  const {allow,sweep}=rateLimits(()=>time,1)

@@ -26,7 +26,15 @@ function querySites(s,scope,requested){
   requireThat(selected.length,'Website not found',404)
   return selected
 }
-export function listSites(s,scope){
+function audienceSites(s,scope,requested,audience){
+  const allowed=querySites(s,scope,requested)
+  if(audience===undefined)return allowed
+  requireThat(audience==='logs'||audience==='browser','Choose browser or logs')
+  const sites=allowed.filter(a=>a.mode==='both'||a.mode===audience)
+  requireThat(sites.length,'The selected measurement source is unavailable')
+  return audience==='logs'?sites.map(a=>({...a,mode:'logs'})):sites
+}
+export function listSites(s,scope,browserHosts=[]){
   return querySites(s,scope).map(site=>{
     const row=s.db.prepare('SELECT max(at) latest FROM facts WHERE site=?').get(site.id)
     const logs=s.meta('logs:'+site.id)
@@ -34,7 +42,9 @@ export function listSites(s,scope){
     const delivery=cursor==null?null:s.db.prepare(
       'SELECT count(*) pending,count(*) FILTER (WHERE n.attempts>=8) failed FROM notices n JOIN deliveries d ON n.sequence=d.sequence '+
       'JOIN incidents i ON i.id=d.incident WHERE n.sequence>? AND n.sent IS NULL AND i.site=?').get(Number(cursor),site.id)
-    return {...site,delivery,nginx:!!s.meta('nginx:'+site.id),latest:row.latest,rules:rules(s,site.id),collector:logs?JSON.parse(logs):null,probe:s.meta('probe:'+site.id)??null}
+    const browserAt=site.mode==='logs'?null:s.db.prepare("SELECT max(at) t FROM facts WHERE site=? AND kind='view'").get(site.id).t
+    return {...site,delivery,nginx:!!s.meta('nginx:'+site.id),latest:row.latest,browserAt,browserProxy:browserHosts.includes(site.host),
+      rules:rules(s,site.id),collector:logs?JSON.parse(logs):null,probe:s.meta('probe:'+site.id)??null}
   })
 }
 function period(s,sites,days,filters,details){
@@ -189,7 +199,7 @@ function period(s,sites,days,filters,details){
 }
 export function report(s,scope,query={},now=Date.now()){
   return transaction(s.db,()=>{
-    const sites=querySites(s,scope,query.site)
+    const sites=audienceSites(s,scope,query.site,query.audience)
     requireThat(sites.length,'Add a website first',404)
     const dates=dateRange(query,s.cal,now)
     const filters={}
@@ -224,8 +234,8 @@ export function report(s,scope,query={},now=Date.now()){
       monitoring:monitoring(s,sites,dates,now,query),cost}
   },true)
 }
-export function live(s,scope,requested,now=Date.now()){
-  const sites=querySites(s,scope,requested)
+export function live(s,scope,requested,now=Date.now(),audience){
+  const sites=audienceSites(s,scope,requested,audience)
   const rows=[],active=new Set()
   let count=0,missingIdentity=false
   for(const a of sites){

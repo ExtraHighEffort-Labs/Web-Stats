@@ -4,13 +4,13 @@ import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
 import {randomUUID} from 'node:crypto'
 const body=readFileSync(new URL('../web/tracker.js',import.meta.url),'utf8')
-function tracker(navigator={},prerendering=false,src='https://stats.example/tracker.js'){
- const sent=[],handlers={},attrs={routes:'/,/users/:id,/about',events:'signup',site:'2'}
+function tracker(navigator={},prerendering=false,src='https://stats.example/tracker.js',extra={},cookie=''){
+ const sent=[],handlers={},attrs={routes:'/,/users/:id,/about',events:'signup',site:'2',...extra}
  const dispatch=(k,v)=>handlers[k]?.(v)
  const listen=(k,fn)=>{handlers[k]=fn}
  const location={pathname:'/users/user-secret',hostname:'news.example'}
  const page={window:{},location,navigator,URL,crypto:{randomUUID},addEventListener:listen,
-  history:{pushState(){},replaceState(){}},document:{prerendering,addEventListener:listen,
+  history:{pushState(){},replaceState(){}},document:{cookie,prerendering,addEventListener:listen,
    currentScript:{dataset:attrs,src,hasAttribute:()=>true},
    referrer:'https://google.com/users/private?click=notretained'},
   webVitals:Object.fromEntries(['LCP','INP','CLS'].map(name=>['on'+name,fn=>listen(name,fn)])),
@@ -38,6 +38,22 @@ test('tracker drops dynamic paths, unknown events, sensitive details, and duplic
  assert.equal(sent[2].body.path,'(other)')
  assert.equal(new Set(sent.map(r=>r.body.id)).size,sent.length)
  assert(!/secret|private|notretained/.test(JSON.stringify(sent)))
+})
+test('proxy tracking respects existing opt-in, revocation and excluded routes on client-side navigation',()=>{
+ const run=cookie=>tracker({},false,'https://news.example/_webstats/tracker.js',
+   {consent:'analytics=v1.yes',exclude:'/u,/email-events',source:'off'},cookie)
+ for(const denied of ['', 'analytics=v1.no','unrelated=analytics=v1.yes'])assert.equal(run(denied).sent.length,0)
+ const {page,sent,dispatch}=run('session=private; analytics=v1.yes')
+ assert.equal(sent.length,1)
+ assert.equal(sent[0].body.ref,'')
+ assert(!/analytics|private|google/.test(JSON.stringify(sent)))
+ page.location.pathname='/U/hidden'
+ page.history.pushState()
+ dispatch('error',{error:{name:'TypeError'}})
+ page.location.pathname='/about';page.document.cookie='analytics=v1.no'
+ page.history.replaceState()
+ dispatch('LCP',{value:10})
+ assert.equal(sent.length,1)
 })
 test('a tracker behind a reverse proxy keeps submissions under its own prefix',()=>{
  const {sent}=tracker({},false,'https://stats.example/tools/analytics/tracker.js?v=1')

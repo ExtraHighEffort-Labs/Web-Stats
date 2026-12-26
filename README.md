@@ -1,6 +1,6 @@
 # Web-Stats
 
-**ExtraHighEffort Labs · EffortKit 05 · 0.1.0-rc.5 · Unreleased source**
+**ExtraHighEffort Labs · EffortKit 05 · 0.1.0-rc.6 · Unreleased source**
 
 See how a traffic change affected your websites. Follow a day from browser activity to the requests that reached your server, then check errors, conversions and deployment timing. Web-Stats runs on your own host. It does not require a hosted account.
 
@@ -69,7 +69,7 @@ Use the same data directory for setup and startup. Open [the dashboard](http://1
 The current development tree requires a source build. When a verified Linux x86-64 archive is available for this version, place it beside the extracted `web-stats` folder. From that folder, load the image and use the image override.
 
 ```sh
-docker load --input ../web-stats-0.1.0-rc.5-linux-amd64.tar.gz
+docker load --input ../web-stats-0.1.0-rc.6-linux-amd64.tar.gz
 docker compose -f compose.yaml -f compose.image.yaml run --rm --pull never setup
 ```
 

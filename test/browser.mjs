@@ -32,7 +32,11 @@ async function run(ctx,demo,fleet=false){
  const code=issueSetup(store)
  if(fleet)for(let site=1;site<=22;site++){
    const limited=site>20
-   store.add({host:'app'+site+'.example',mode:'logs',privacy:limited?'counts':'daily'})
+   store.add({host:'app'+site+'.example',mode:site<=19?'both':'logs',privacy:limited?'counts':'daily'})
+   if(site===1){
+     store.write({site,at:Date.now(),kind:'view',class:'likely',identitySource:'proxy',path:'/',country:'DE',
+       device:'Desktop',browser:'Firefox',src:'Direct',visitor:'day-1',dedupe:'browser'})
+   }
    store.set('nginx:'+site,JSON.stringify(['host'+site+'.log',limited?'status':'combined']))
    store.set('logs:'+site,JSON.stringify({state:'ok',at:Date.now()}))
    if(site!==20)store.write({site,kind:limited?'request':'document',at:Date.now(),class:limited?'unknown':'likely',
@@ -131,6 +135,14 @@ async function run(ctx,demo,fleet=false){
      await click('metric:3')
      assert.equal(await page.locator('.heroNum').innerText(),'2')
      await audit('fleet');await axe('fleet')
+     await click('audienceSource:browser');await idle()
+     assert.equal(await page.locator('#body button[data-act^="site:"]').count(),19)
+     assert.equal(await page.locator('.heroNum').innerText(),'1')
+     await page.setViewportSize({width:390,height:800})
+     await audit('mobile browser overview');await axe('mobile browser overview')
+     await click('audienceSource:logs');await idle()
+     await page.setViewportSize({width:1366,height:930})
+     assert.equal(await page.locator('.heroNum').innerText(),'21')
      await click('site:22');await idle()
      assert.equal(await page.locator('.heroNum').innerText(),'1')
      await page.getByText(/HTTP counts only/).waitFor()
@@ -140,6 +152,7 @@ async function run(ctx,demo,fleet=false){
      page.on('request',req=>{if(req.url().includes('/api/v1/report?'))reports++})
      await click('go:settings');await idle()
      await page.getByText('Web-Stats health').waitFor()
+     await page.getByText(/Last pageview/).first().waitFor()
      await click('diagnostics');await idle()
      assert.equal(reports,0)
      await page.setViewportSize({width:390,height:800})

@@ -1,5 +1,11 @@
 # Changes
 
+## 0.1.0-rc.6 · Unreleased
+
+- Switch between server logs and browser activity on dual-source sites, with matching live results and exports.
+- See the last browser view and the latest check result by site. Missing checks remain unavailable.
+- Support operator-managed tags, opt-in and route controls, and isolated checks for designated targets.
+
 ## 0.1.0-rc.5 · Unreleased
 
 - Open log-only workspaces with multiple websites on a combined overview. Inspect request volume, server errors and traffic by site. Counts-only sites keep their HTTP data visible even without audience metrics.

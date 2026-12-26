@@ -12,6 +12,8 @@ export function config(filename){
   if(!filename)return {sources:[],vendors:[]}
   const parsed=JSON.parse(readFileSync(filename,'utf8'))
   requireThat(Array.isArray(parsed?.sources)&&parsed.sources.length<=50,'Expected sources')
+  if(parsed.browserHosts!==undefined)requireThat(Array.isArray(parsed.browserHosts)&&parsed.browserHosts.length<=50&&
+    parsed.browserHosts.every(h=>hostname(h)===h),'Expected a list of proxy-managed browser hosts.')
   const seen=new Set(),hosts=new Set()
   for(const row of parsed.sources){
     hostname(row.host)
@@ -26,6 +28,7 @@ export function config(filename){
       probePath(row.probe)
       integer(row.seconds??60,30,3600)
     }
+    if(row.externalProbe!==undefined)requireThat(row.probe&&typeof row.externalProbe==='boolean','An external probe needs an operator-defined check.')
     requireThat(row.log||row.probe,'Missing source')
   }
   vendorRanges(parsed.vendors)
@@ -119,10 +122,15 @@ async function runCheck(s,site,settings,now,probeFn){
     s.set('probe:'+id,result?'ok':'unavailable')
   })
 }
-export async function checkSites(s,sources,now=Date.now(),probeFn=probe){
+export async function checkSites(s,sources,now=Date.now(),probeFn=probe,{external=false}={}){
   if(s.demo)return
+  // An isolated runner must never inherit dashboard targets or accept a
+  // user-supplied path. The ordinary worker retains its public-only DNS policy.
+  if(external)requireThat(probeFn!==probe,'Provide an isolated check transport.')
+  const delegated=new Set(sources.filter(r=>r.probe&&r.externalProbe===true).map(r=>r.host))
   const sites=s.db.prepare('SELECT id,host FROM sites').all()
   await Promise.all(sites.map(async site=>{
+    if(delegated.has(site.host)!==external)return
     const setting=probeSettings(s,site,sources)
     if(setting.enabled)await runCheck(s,site,setting,now,probeFn)
   }))

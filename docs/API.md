@@ -10,6 +10,8 @@ An owner session can read `GET /api/v1/diagnostics`. The response includes `star
 
 ## Read a report
 
+Reports, live traffic and exports accept an optional `audience=browser` or `audience=logs`. This narrows the selected sites to those with that source. On dual-source sites it selects either pageviews from the tracker or qualifying document requests. The two are never added together. The origin totals remain unfiltered for the included sites. Without this parameter the default for a dual-source site is browser measurements. The sites endpoint includes `browserAt` for the last browser view and `browserProxy` for an operator-managed tag.
+
 Each `sites[]` row includes `origin` with site-wide `requests`, `bots` and `errors` (5xx), or null without log evidence or confirmed coverage. These counters ignore audience filters. The daily `previous.traffic` series is present only for comparable reports. CSV exports include the per-site HTTP counters for log-enabled reports.
 
 The owner issues a token in **Settings → Access → Manage**. Choose **read** for a single website. The following Node 24 example expects the local endpoint and an already supplied environment variable.
