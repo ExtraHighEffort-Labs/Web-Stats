@@ -32,7 +32,17 @@ const schema=[
  CREATE TABLE notices(sequence INTEGER PRIMARY KEY REFERENCES deliveries ON DELETE CASCADE,attempts INTEGER NOT NULL DEFAULT 0,retry INTEGER NOT NULL DEFAULT 0,sent INTEGER);
  CREATE TRIGGER notice_queue AFTER INSERT ON deliveries BEGIN INSERT INTO notices(sequence) VALUES(new.sequence); END;`,
  `ALTER TABLE facts ADD COLUMN identity_source TEXT CHECK(identity_source IN ('proxy','synthetic'));
- UPDATE facts SET identity_source='synthetic' WHERE visitor IS NOT NULL AND (SELECT v FROM meta WHERE k='demo')='1';`
+ UPDATE facts SET identity_source='synthetic' WHERE visitor IS NOT NULL AND (SELECT v FROM meta WHERE k='demo')='1';`,
+ `CREATE TABLE distribution(site INTEGER REFERENCES sites ON DELETE CASCADE, day TEXT, dimensions TEXT,
+ views INTEGER DEFAULT 0, demos INTEGER DEFAULT 0, copies INTEGER DEFAULT 0, clicks INTEGER DEFAULT 0,
+ visitors INTEGER DEFAULT 0, clicked INTEGER DEFAULT 0, converted INTEGER DEFAULT 0,
+ starts INTEGER DEFAULT 0, completed INTEGER DEFAULT 0, uniques INTEGER DEFAULT 0,
+ requests INTEGER DEFAULT 0, failed INTEGER DEFAULT 0, interrupted INTEGER DEFAULT 0,
+ ranges INTEGER DEFAULT 0, retries INTEGER DEFAULT 0, resumed INTEGER DEFAULT 0,
+ duplicates INTEGER DEFAULT 0, bytes INTEGER DEFAULT 0, redirects INTEGER DEFAULT 0,
+ PRIMARY KEY(site,day,dimensions)) WITHOUT ROWID;
+ CREATE TABLE distribution_info(site INTEGER REFERENCES sites ON DELETE CASCADE, day TEXT, kind TEXT,
+ data TEXT NOT NULL, PRIMARY KEY(site,day,kind)) WITHOUT ROWID;`
 ]
 const APP_ID=0x57535453
 export const VERSION=schema.length
@@ -151,6 +161,8 @@ export function cleanup(s,now=Date.now()){
     db.prepare('DELETE FROM maintenance WHERE end<?').run(cut)
     db.prepare('DELETE FROM coverage WHERE day<=?').run(cal.day(cut))
     db.prepare('DELETE FROM costs WHERE end<?').run(cal.day(cut))
+    db.prepare('DELETE FROM distribution WHERE day<?').run(cal.day(cut))
+    db.prepare("DELETE FROM distribution_info WHERE day<>'' AND day<?").run(cal.day(cut))
     db.prepare("DELETE FROM meta WHERE k GLOB 'insight:*:week:*' AND substr(k,-10)<=?").run(cal.day(cut))
     db.prepare("DELETE FROM meta WHERE k GLOB 'insight:*:slots:*' AND substr(k,-10)<?").run(cal.day(now-2*DAY))
     db.prepare('DELETE FROM inputs WHERE updated<?').run(cut)

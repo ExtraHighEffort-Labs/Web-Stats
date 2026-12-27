@@ -2,6 +2,7 @@ import {parentPort,workerData,Worker} from 'node:worker_threads'
 import {database} from './store.mjs'
 import {Problem} from './core.mjs'
 import {report} from './reports.mjs'
+import {downloadsReport} from './downloads.mjs'
 
 if(parentPort){
   const store=database(workerData.file,workerData.options)
@@ -9,7 +10,8 @@ if(parentPort){
   const revision=store.db.prepare('PRAGMA data_version')
   const cache=new Map()
   let generation
-  function read(scope,query,now){
+  function read(scope,query,now,section){
+    if(section==='downloads')return downloadsReport(store,scope,query,now)
     // Keep a few scoped snapshots for dashboard navigation. Any external commit invalidates it.
     const key=JSON.stringify([scope,Object.entries(query).filter(([k])=>k!=='format').sort(([a],[b])=>a.localeCompare(b))])
     const version=revision.get().data_version

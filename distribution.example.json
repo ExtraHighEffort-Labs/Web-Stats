@@ -1,0 +1,139 @@
+{
+  "host": "extrahigheffort-labs.github.io",
+  "origin": "https://downloads.example.org",
+  "cacheBytes": 2147483648,
+  "maxFileBytes": 536870912,
+  "monthlyBytes": 1000000000000,
+  "ttlHours": 48,
+  "concurrency": 8,
+  "landings": [
+    "/effortkit/"
+  ],
+  "campaigns": [
+    "launch",
+    "winter",
+    "newsletter"
+  ],
+  "products": [
+    {
+      "id": "codeqomposer",
+      "name": "codeQomposer",
+      "repo": "ExtraHighEffort-Labs/codeQomposer",
+      "path": "/codeqomposer/",
+      "tag": "v0.1.0",
+      "prerelease": true,
+      "manifest": "SHA256SUMS.txt",
+      "assets": [
+        {
+          "file": "codeQomposer-Setup-{version}-x64.exe",
+          "os": "Windows"
+        }
+      ]
+    },
+    {
+      "id": "myburnrate",
+      "name": "myBurnRate",
+      "repo": "ExtraHighEffort-Labs/myBurnRate",
+      "path": "/myburnrate/",
+      "manifest": "SHA256SUMS",
+      "minisign": "RWRtzR9cwfSsXOrnTtCPHeAScuamaExpv9ed9VaR1yuSZBmBXvS3B7ZC",
+      "assets": [
+        {
+          "file": "myBurnRate_{version}_x64-setup.exe",
+          "os": "Windows"
+        },
+        {
+          "file": "burnrate-{version}-py3-none-any.whl",
+          "os": "Universal"
+        }
+      ]
+    },
+    {
+      "id": "deepseek-harness-acp",
+      "name": "DeepSeek Harness ACP",
+      "repo": "ExtraHighEffort-Labs/deepseek-harness-acp",
+      "path": "/deepseek-harness-acp/",
+      "sidecars": true,
+      "assets": [
+        {
+          "file": "deepseek-harness-acp-{version}.tgz",
+          "os": "Universal"
+        }
+      ]
+    },
+    {
+      "id": "zcode-acp",
+      "name": "ZCode ACP",
+      "repo": "ExtraHighEffort-Labs/zcode-acp",
+      "path": "/zcode-acp/",
+      "sidecars": true,
+      "assets": [
+        {
+          "file": "zcode-acp-{version}-win32-x64-Setup.exe",
+          "os": "Windows"
+        },
+        {
+          "file": "zcode-acp-{version}-win32-x64.zip",
+          "os": "Windows"
+        }
+      ]
+    },
+    {
+      "id": "costwire",
+      "name": "CostWire",
+      "repo": "ExtraHighEffort-Labs/costwire",
+      "path": "/costwire/",
+      "tag": "v0.1.110",
+      "manifest": "SHA256SUMS",
+      "assets": [
+        {
+          "file": "costwire-{version}-linux-arm64.tar.gz",
+          "os": "Linux"
+        },
+        {
+          "file": "costwire-{version}-linux-x64.tar.gz",
+          "os": "Linux"
+        },
+        {
+          "file": "costwire-{version}-macos-arm64.tar.gz",
+          "os": "macOS"
+        },
+        {
+          "file": "costwire-{version}-macos-x64.tar.gz",
+          "os": "macOS"
+        },
+        {
+          "file": "costwire-{version}-windows-arm64.zip",
+          "os": "Windows"
+        },
+        {
+          "file": "costwire-{version}-windows-x64.zip",
+          "os": "Windows"
+        },
+        {
+          "file": "costwire-{version}.tgz",
+          "os": "Universal"
+        }
+      ]
+    },
+    {
+      "id": "web-stats",
+      "name": "web/stats",
+      "repo": "ExtraHighEffort-Labs/Web-Stats",
+      "path": "/web-stats/",
+      "tag": "v0.2.0",
+      "manifest": "SHA256SUMS",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEeJmvfUk2FMYn2pXCN932NkoP6FEk\nmuA6UpKWrZOUp/tOPiSUJIZVBG5DHHfJcSqtFQ4PkJ8Yextg3nHHVtBM3A==\n-----END PUBLIC KEY-----\n",
+      "assets": [
+        {
+          "file": "web-stats-{version}.zip",
+          "os": "Universal"
+        },
+        {
+          "file": "web-stats-{version}-linux-amd64.tar.gz",
+          "os": "Linux"
+        }
+      ]
+    }
+  ]
+}

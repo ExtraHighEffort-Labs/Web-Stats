@@ -509,7 +509,7 @@ test('v4 browser history preserves views, excludes unproven identities and confi
  for(const path of [file,restored]){
   const s=database(path,{upgrade:true})
   try{
-   assert.equal(integrity(path).version,5)
+   assert.equal(integrity(path).version,6)
    assert.equal(live(s,null,1,now-2*DAY+10).estimated,null)
    for(const offset of [1,3])s.write(eventFact(s,s.site(1),{kind:'view',id:token(),path:'/'},
      {ip:'192.0.2.5',ua:'Mozilla/5.0 Chrome/134'},now-offset*DAY))

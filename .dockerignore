@@ -29,3 +29,10 @@ web/*
 !web/ui.js
 !web/tracker.js
 !web/style.css
+!distribution.example.json
+!src/download-demo.mjs
+!src/downloads.mjs
+!src/delivery.mjs
+!src/releases.mjs
+!web/downloads.css
+!web/downloads.js

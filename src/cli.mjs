@@ -11,6 +11,8 @@ import {reader} from './reader.mjs'
 import {syncCosts} from './costs.mjs'
 import {registerObserver,observeBuild,browserEvidence} from './insights.mjs'
 import {countries} from './geo.mjs'
+import {startDelivery} from './delivery.mjs'
+import {readConfiguration} from './releases.mjs'
 import {importLog,vendorRanges} from './collect.mjs'
 import {sealDay} from './monitor.mjs'
 import {integer,Problem,requireThat,dayString,token,passwordKey} from './core.mjs'
@@ -24,7 +26,7 @@ const file=join(dir,demo?'demo.sqlite':'web-stats.sqlite')
 const options={demo,zone:env.WS_ZONE,retention:Number(env.WS_RETENTION||90)}
 async function main(){
   if(cmd==='help'){
-    console.log('Web-Stats · setup | serve | demo | validate | discover-nginx [LOG_ROOT] | connect-nginx counts|daily HOST... | collect-nginx [--inherited] | import SITE FILE | evidence | observer SHA256 SITE... | seal SITE DAY SOURCE | backup NEW_FILE | restore BACKUP | upgrade | reset-password | erase-site SITE EXACT_HOST')
+    console.log('Web-Stats · setup | serve | deliver | demo | validate | discover-nginx [LOG_ROOT] | connect-nginx counts|daily HOST... | collect-nginx [--inherited] | import SITE FILE | evidence | observer SHA256 SITE... | seal SITE DAY SOURCE | backup NEW_FILE | restore BACKUP | upgrade | reset-password | erase-site SITE EXACT_HOST')
     return
   }
   if(cmd==='discover-nginx'){
@@ -39,7 +41,11 @@ async function main(){
     console.log(JSON.stringify(discoverNginx(Buffer.concat(chunks).toString(),args[0])))
     return
   }
-  if(cmd==='validate'){config(env.WS_CONFIG);readCatalog(env.WS_NGINX_CATALOG);console.log('Configuration parsed');return}
+  if(cmd==='validate'){
+    config(env.WS_CONFIG);readCatalog(env.WS_NGINX_CATALOG)
+    if(env.WS_DISTRIBUTION)readConfiguration(env.WS_DISTRIBUTION)
+    console.log('Configuration parsed');return
+  }
   if(cmd==='restore'){
     requireThat(args[0],'Specify a backup.')
     mkdirSync(dir,{recursive:true,mode:0o700})
@@ -58,6 +64,13 @@ async function main(){
     const s=database(file,{...options,upgrade:true})
     s.close()
     console.log({before:previous,after:integrity(file),backup:recovery});return
+  }
+  if(cmd==='deliver'){
+    requireThat(!demo&&env.WS_DISTRIBUTION&&existsSync(file),'Configure a real workspace and WS_DISTRIBUTION first.')
+    const store=database(file,options)
+    try{store.country=countries(env.WS_COUNTRY_DB);await startDelivery(store,dir,env)}
+    catch(e){store.close();throw e}
+    return
   }
   requireThat(['evidence','observer','serve','setup','welcome','demo','reset-password','import','seal','erase-site','connect-nginx','collect-nginx'].includes(cmd),'Unknown command')
   const cfg=demo?{sources:[]}:config(env.WS_CONFIG)

@@ -1,7 +1,7 @@
 import {chromium,firefox,webkit} from 'playwright-core'
 import {createRequire} from 'node:module'
 import {randomBytes} from 'node:crypto'
-import {writeFileSync,mkdtempSync,rmSync,existsSync} from 'node:fs'
+import {readFileSync,writeFileSync,mkdtempSync,rmSync,existsSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {once} from 'node:events'
@@ -334,6 +334,41 @@ async function run(ctx,demo,fleet=false){
        }
        assert(!/hidden|private=/.test(JSON.stringify(signals)))
        emit('PASS browser tracker on intercepted synthetic origins')
+       const journeyScript=readFileSync(new URL('../web/journey.js',import.meta.url),'utf8')
+       const events=[]
+       const sample={host:'products.example',origin:'https://files.example',sources:{reddit:['reddit.com']},
+        products:[{id:'tool',path:'/tool/',repo:'owner/tool',assets:[{file:'tool-{version}.zip'}]}],campaigns:['launch'],delivery:true,estimates:true}
+       await client.route('**/*',async route=>{
+        const req=route.request(),url=new URL(req.url())
+        if(url.origin==='https://products.example'){
+         if(url.pathname==='/tag.js')return route.fulfill({contentType:'text/javascript',body:journeyScript+'\ntrackDistribution('+JSON.stringify(sample)+')'})
+         return route.fulfill({contentType:'text/html',body:`<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://files.example">
+          <script defer src="/tag.js"></script><a href="/tool/">Product</a><div id="demo"><button>Play</button></div>
+          <div data-agent-setup><button class="agent-copy">Copy</button></div>
+          <a href="https://github.com/owner/tool/releases/download/v1.2.3/tool-1.2.3.zip">Download</a>`})
+        }
+        if(url.origin==='https://files.example'&&url.pathname==='/events'){
+         const h=await req.allHeaders()
+         assert(!h.referer&&!h.cookie)
+         events.push(JSON.parse(req.postData()))
+         return route.fulfill({status:204,headers:{'Access-Control-Allow-Origin':'https://products.example'}})
+        }
+        if(url.origin==='https://files.example'&&url.pathname==='/files/tool/v1.2.3/tool-1.2.3.zip'){
+         assert.equal(url.searchParams.get('t'),events.at(-1).ticket)
+         return route.fulfill({body:'synthetic',headers:{'Content-Disposition':'attachment; filename="sample.zip"'}})
+        }
+        return route.abort()
+       })
+       await client.goto('https://products.example/?utm_source=reddit&utm_campaign=launch&utm_medium=organic')
+       await client.getByText('Product',{exact:true}).click()
+       await client.getByText('Play',{exact:true}).click()
+       await client.evaluate(()=>document.querySelector('.agent-copy').setAttribute('data-copied',''))
+       const [delivery]=await Promise.all([client.waitForEvent('download',{timeout:7000}),client.getByText('Download',{exact:true}).click()])
+       assert.equal(readFileSync(await delivery.path(),'utf8'),'synthetic')
+       assert.deepEqual(events.map(e=>e.action),['view','view','demo','copy','click'])
+       assert.equal(new Set(events.map(e=>e.journey)).size,1)
+       assert.equal(events[0].campaign,'launch')
+       emit('PASS synthetic marketing journey, CSP, demo, successful copy and ticketed file handoff')
      }finally{await client.close()}
    }else{
      const nav=async screen=>{
@@ -409,6 +444,32 @@ async function run(ctx,demo,fleet=false){
        assert.equal(await d.failure(),null)
        await button('save:'+format).waitFor({state:'hidden'})
      }
+     await nav('Downloads')
+     await page.locator('#dl-product').waitFor()
+     await audit('downloads');await axe('downloads')
+     const beforeExclusion=await page.locator('.dl-highlight strong').innerText()
+     await page.locator('[data-dl="exclude"]').click()
+     assert.notEqual(await page.locator('.dl-highlight strong').innerText(),beforeExclusion)
+     await page.locator('[data-dl="reset"]').click()
+     assert.equal(await page.locator('.dl-highlight strong').innerText(),beforeExclusion)
+     await page.locator('[data-dl="interval:week"]').click()
+     assert(await page.locator('.dl-plot button').count()<=6)
+     await page.locator('[data-dl="interval:month"]').click()
+     assert(await page.locator('.dl-plot button').count()<=3)
+     await page.locator('[data-dl="table"]').click()
+     await page.getByRole('table',{name:'Trend by period'}).waitFor()
+     await page.locator('[data-dl="point:0"]').click()
+     await page.locator('[data-dl="reset"]').click()
+     await page.locator('#dl-by').selectOption('country')
+     await page.locator('.dl-drill').first().click()
+     await page.locator('[data-dl="reset"]').click()
+     await page.locator('#dl-product').selectOption('costwire')
+     await page.locator('[data-dl="campaign"]').click()
+     await page.locator('#dl-source').selectOption('hackernews')
+     assert.match(await page.locator('#dl-url').inputValue(),/\/costwire\/\?utm_source=hackernews&/i)
+     await axe('campaign link')
+     await page.locator('[data-dl="clear:product"]').click()
+     emit('PASS download reports, calendar groups, comparison table, period and country drill-downs, campaign URL')
      await nav('Monitor production');await screenshot('monitor');await axe('monitor')
      await page.getByText('Daily verification',{exact:true}).click()
      await page.getByRole('table',{name:'Today’s audit'}).waitFor()
@@ -420,10 +481,11 @@ async function run(ctx,demo,fleet=false){
      await click('deployDays:3');await idle()
      await nav('Alerts');await click('ack:'+store.db.prepare('SELECT id FROM incidents WHERE recovered IS NULL AND site=1').get().id);await idle()
      await page.setViewportSize({width:390,height:850})
-     for(const title of ['Overview','Live traffic','Pages','Sources','Audience','Bot traffic','Events & goals','Funnels','Monitor production','Performance & errors','Alerts','Costs','Settings']){
+     for(const title of ['Overview','Live traffic','Pages','Sources','Audience','Bot traffic','Events & goals','Funnels','Downloads','Monitor production','Performance & errors','Alerts','Costs','Settings']){
        await nav(title)
        await audit(title)
        if(title==='Overview'){await screenshot('mobile');await axe('mobile')}
+       if(title==='Downloads'){await axe('mobile downloads');await page.locator('[data-dl="campaign"]').click();await audit('mobile campaign')}
      }
      await page.emulateMedia({reducedMotion:'reduce'})
      await nav('Overview')

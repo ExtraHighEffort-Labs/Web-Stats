@@ -1,5 +1,12 @@
 # Changes
 
+## 0.2.0 · 2026-12-27
+
+- Adds a configurable Pages integration, short-lived marketing journeys and a campaign link builder.
+- Adds a separate loopback release cache with streaming verification, ranges, download accounting, storage and egress limits.
+- Adds Downloads, GitHub snapshots, CostWire estimates, weekly summaries, delivery alerts and an offline synthetic preview.
+- Schema 6 adds aggregate tables. Back up and run the explicit upgrade. Recovery to 0.1.1 needs a pre-upgrade backup. No delivery worker starts with the usual dashboard command.
+
 ## 0.1.1 · 2026-12-26
 
 Web-Stats 0.1.1 brings the tested 0.1.0-rc.8 application to the release line with a matching source archive, Linux AMD64 image, API documentation and signed checksums.

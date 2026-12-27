@@ -1,12 +1,18 @@
 # Web-Stats
 
-**ExtraHighEffort Labs · EffortKit 05 · 0.1.1**
+**ExtraHighEffort Labs · EffortKit 05 · 0.2.0**
+
+[Download v0.2.0](https://github.com/ExtraHighEffort-Labs/Web-Stats/releases/tag/v0.2.0) · [Try the demo](#try-it-locally) · [Verify the files](#verify-a-release) · [Report a vulnerability privately](https://github.com/ExtraHighEffort-Labs/Web-Stats/security/advisories/new)
+
+## Website and software distribution
+
+Use **Downloads** to compare independent HTTP transfers with GitHub release counters, inspect marketing journeys and create links for approved campaigns. The [distribution guide](docs/DISTRIBUTION.md) covers self-hosting, approval rules, cache budgets, verification, cost attribution and rollback. Delivery is a separate opt-in process. A download cannot confirm installation.
+
+Run `npm run preview:downloads -- /path/to/new-preview.html` for an offline interactive example with synthetic data. The same screen is available in a fresh `npm run demo` workspace. Back up an existing workspace before upgrading to schema 6. [See upgrade and recovery steps](docs/OPERATIONS.md#backup-upgrade-and-recovery).
+
+**Manual checks.** The maintainer confirmed the physical phone and screen reader checks passed on 0.2.0. [Verification details](docs/VALIDATION.md)
 
 See how a traffic change affected your websites. Follow a day from browser activity to the requests that reached your server, then check errors, conversions and deployment timing. Web-Stats runs on your own host. It does not require a hosted account.
-
-[Download v0.1.1](https://github.com/ExtraHighEffort-Labs/Web-Stats/releases/tag/v0.1.1) · [Try the demo](#try-it-locally) · [Verify the files](#verify-a-release) · [Report a vulnerability privately](https://github.com/ExtraHighEffort-Labs/Web-Stats/security/advisories/new)
-
-**Manual checks.** After release, the maintainer tested v0.1.1 on a physical phone and with a screen reader. Both checks passed. [Verification details](docs/VALIDATION.md)
 
 ![Overview of a synthetic website](docs/images/overview.png)
 
@@ -39,7 +45,7 @@ No API keys are required. [How measurement works](docs/MEASUREMENTS.md) explains
 
 ## Verify a release
 
-Check the public key's SHA-256 fingerprint against the [ExtraHighEffort Labs signing key announcement](https://extrahigheffort-labs.github.io/keys/web-stats-0.1.1.txt). The fingerprint covers the DER-encoded SubjectPublicKeyInfo. The public key and the checksum file alone cannot prove who supplied them. Use the following commands from the directory containing the downloaded release files, then extract the ZIP. Stop if any check fails.
+Check the public key's SHA-256 fingerprint against the [Labs signing key announcement](https://extrahigheffort-labs.github.io/keys/web-stats-0.1.1.txt). The fingerprint covers the DER-encoded SubjectPublicKeyInfo. The public key and the checksum file alone cannot prove who supplied them. Use the following commands from the directory containing the downloaded release files, then extract the ZIP. Stop if any check fails.
 
 ```sh
 openssl pkey -pubin -in RELEASE-KEY.pem -outform DER | openssl dgst -sha256
@@ -47,7 +53,7 @@ openssl dgst -sha256 -verify RELEASE-KEY.pem -signature SHA256SUMS.sig SHA256SUM
 sha256sum --check SHA256SUMS
 ```
 
-The detached signature is DER-encoded ECDSA with SHA-256. Use the [release public key](RELEASE-KEY.pem) only after verifying its fingerprint. Verify the signature and checksums supplied with version 0.1.1 before loading the image or running the source.
+The detached signature is DER-encoded ECDSA with SHA-256. Use the [release public key](RELEASE-KEY.pem) only after verifying its fingerprint. Verify the signature and checksums supplied with version 0.2.0 before loading the image or running the source.
 
 ## Try it locally
 
@@ -72,12 +78,12 @@ npm start
 
 Use the same data directory for setup and startup. Open [the dashboard](http://127.0.0.1:4317) and enter the one-time code within 15 minutes. Then [connect a website](#connect-your-first-site).
 
-### Use a matching prebuilt Linux image
+### Use a matching prebuilt Linux image for 0.2.0
 
-Extract `web-stats-0.1.1.zip` next to the verified Linux AMD64 image archive. From inside the extracted `web-stats-0.1.1` folder, load the image and start setup with the image override.
+For the stable release only, extract `web-stats-0.2.0.zip` next to the verified Linux AMD64 image archive. From inside the extracted `web-stats-0.2.0` folder, load the image and start setup with the image override.
 
 ```sh
-docker load --input ../web-stats-0.1.1-linux-amd64.tar.gz
+docker load --input ../web-stats-0.2.0-linux-amd64.tar.gz
 docker compose -f compose.yaml -f compose.image.yaml run --rm --pull never setup
 ```
 

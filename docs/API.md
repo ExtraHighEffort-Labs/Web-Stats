@@ -1,6 +1,6 @@
 # Web-Stats API
 
-The [OpenAPI 3.1 description](openapi.json) covers the management and reporting surface. Web-Stats 0.1.1 returns report schema 1. Use the origin configured for the installation. Keep tokens in a secret store. Keep personal data out of domains, route labels, query strings and event names.
+The [OpenAPI 3.1 description](openapi.json) covers the management and reporting surface. The existing website report retains schema 1. Use the origin configured for the installation. Keep tokens in a secret store. Keep personal data out of domains, route labels, query strings and event names.
 
 ## Check dashboard health
 
@@ -139,3 +139,7 @@ Report and export requests share 120 reads per minute per session or token. Up t
 The separate observer credential only permits `POST /api/v1/observer` with JSON `{"at":1795989600000,"samples":[{"id":1,"code":200,"ms":153}]}`. Supply a fresh Unix timestamp in milliseconds instead of the example time. Send the bearer without a cookie or Origin header. A connection failure has code zero. One batch holds at most 50 sites and 16 KiB. Replayed or out-of-order observations and repeats within 30 seconds return 409. The batch commits atomically. See [operator setup](OPERATIONS.md#independent-observer).
 
 Site creation and configuration accept `discover` and `auto`. Automatic actions must also be allowed events. JSON report and export responses include `sections`, `problems`, `attribution` and `automation`. Investigation ranks 50 error groups and up to 12 groups per performance metric by sample count. Origin rows ignore audience filters. Automation contains current verification, observer freshness, stored weekly reports and the last cost import for authorized sites. Those operational summaries are independent of visit filters and dates. `cost.perConversion` is a decimal string or null for missing or incompatible data. Keep the [DB-IP attribution](https://db-ip.com/) when displaying country data.
+
+## Distribution reporting
+
+`GET /api/v1/downloads?site=1&from=2026-11-01&to=2026-11-30` uses the existing session or site read token. A maximum of 90 local calendar days and 50,000 daily cells including the preceding equal period are returned. Select one enabled website. Without a unique match the response has `available:false`. No personal or transfer IDs are returned. The [distribution guide](DISTRIBUTION.md) defines counters, coverage, cost quality, public endpoints and their separate origin.

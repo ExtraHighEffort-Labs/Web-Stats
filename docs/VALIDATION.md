@@ -1,5 +1,11 @@
 # Release verification
 
+## 0.2.0 · 27 December 2026 UTC
+
+The Windows evaluation uses Node 24.16.0, synthetic websites, intercepted browser origins and loopback HTTP file transfers. The 80 Node tests cover the existing features and the new release checks, concurrent ranges, interruption of a 16 MiB response, retries, opt-outs, site isolation, startup, report coverage, CostWire and schema 6. The Chromium run includes campaign links, transfer handoff, keyboard navigation, accessibility checks and a 390 px mobile viewport.
+
+The maintainer reports both a physical phone check and a human screen reader check passed for 0.2.0. The earlier release checks below describe their respective builds. [Private reporting](https://github.com/ExtraHighEffort-Labs/Web-Stats/security/advisories/new) is enabled.
+
 ## 0.1.1 · 26 December 2026 UTC
 
 This release promotes the application in 0.1.0-rc.8. The production code, tracker, browser assets, tests and dependency versions are unchanged. The release updates package metadata, the image tag and label, the API version and the documentation. The benchmark figures below were measured on the candidate. They are not a separate benchmark of 0.1.1.
@@ -127,4 +133,4 @@ Set `WS_TEST_SUBPATH=1` to exercise dashboard and API traffic behind a simulated
 
 RC2 addresses the independent RC1 source review with regression tests for account recovery, delivery IDs, multi-day reconciliation, counts-only filters, rate-limit expiry, proxy trust, logout and credential display. This is a code review, not security certification. Use the [signature verification procedure](../README.md#verify-a-release) and check the signing fingerprint through a trusted publisher channel.
 
-For v0.1.1, the physical-device and human assistive-technology checks were deferred. For future releases, complete those reviews and verify [private reporting](../SECURITY.md) before distribution. Validate representative traffic before making field-accuracy claims and test actual workloads before setting capacity targets. Publication and production changes require separate authorization.
+The maintainer completed the deferred v0.1.1 checks after publication. For future releases, complete those reviews and verify [private reporting](../SECURITY.md) before distribution. Validate representative traffic before making field-accuracy claims and test actual workloads before setting capacity targets. Publication and production changes require separate authorization.

@@ -1,5 +1,7 @@
 # How to read the numbers
 
+For acquisition, completed transfers, retries, short-lived estimates, independent GitHub counters and per-download CostWire allocation, see [website and download analytics](DISTRIBUTION.md#read-the-report).
+
 For a single-page app that redirects through a loading screen, add `data-wait-paths="/,/app" data-wait-for="[data-workspace-ready]"` to its tracker tag alongside `data-spa`. Use a selector that matches only rendered content. The example waits on the root path and on `/app` and its descendants. If the browser leaves before the element appears, that temporary screen produces no pageview. The destination follows its own path rules. A missing element or invalid selector leaves the affected view uncounted. The tracker never sends the selector or the element contents. Sites without both attributes still record views immediately.
 
 On sites with their own consent controls, `data-consent="analytics=v1.granted"` requires that exact existing cookie value at initialization and before each event. It never writes a cookie or sends the marker. After granting consent, load the script or reload the page. Use `data-source="off"` to omit referral attribution and `data-exclude="/account,/unsubscribe"` to skip paths and their subpaths, including client-side navigation. Omit the script entirely on sensitive pages.

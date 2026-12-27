@@ -129,7 +129,7 @@ Delivery is at least once during retries. The worker tries up to eight times wit
 
 ## Backup, upgrade and recovery
 
-Web-Stats 0.1.1 uses schema 5. Versions 3 and 4 require the upgrade command. Unverified browser identifiers from earlier versions are excluded from analytics. Historical observations and log-based estimates remain available. The migration keeps the existing goal and funnel as version 1. Earlier campaign labels cannot be inferred. Backups and restores use a private staging file and publish by hard link within the target directory. Use a local filesystem that supports hard links and reserve space for a full second copy.
+Web-Stats 0.2.0 uses schema 6. Back up first using your current release, then run the explicit upgrade command on schemas 3, 4 or 5. Schema 5 gains aggregate download reports. To revert, use the old executable with a fresh restore of the old backup. Unverified browser identifiers from earlier versions are excluded from analytics. Historical observations and log-based estimates remain available. The migration keeps the existing goal and funnel as version 1. Earlier campaign labels cannot be inferred. Backups and restores use a private staging file and publish by hard link within the target directory. Use a local filesystem that supports hard links and reserve space for a full second copy.
 
 1. Store backups outside the data volume. Run `node src/cli.mjs backup /private/new-copy.sqlite`. The destination must be new. The online backup uses the SQLite snapshot API and checks integrity and foreign keys. Protect the backup like the database, including the identity secret and password hashes.
 2. For Compose, create the backup under `/data` with `docker compose exec web-stats node src/cli.mjs backup /data/backup.sqlite`, then copy it out with `docker compose cp web-stats:/data/backup.sqlite ./private-copy.sqlite`. Use unique names on every run. Keep operator configuration and secrets in a separate protected backup.
@@ -217,3 +217,7 @@ Create a local JSON file on the observer such as
 ```
 
 Once per minute pipe the credential from the secret manager into `node scripts/observer.mjs targets.json`. Use a trusted fixed list and synchronized clocks. The observer never fetches targets from a remote server. Only HTTPS HEAD requests go to websites. The bearer goes only to the configured dashboard origin. No redirects are followed. The local result includes delivery status. Protect it and limit retention. The dashboard reports the last hour separately from local checks. Three consecutive failures open an incident and two successes recover it. Missing responses from the observer become stale, never inferred downtime. An unavailable dashboard cannot dispatch an alert until connectivity returns. Use an independent delivery path if that failure mode must also page someone.
+
+## Optional distribution process
+
+Read [the distribution guide](DISTRIBUTION.md) before enabling a public origin. The delivery process, its local storage, independent health check and anonymous file routes are separate from the private dashboard listener.

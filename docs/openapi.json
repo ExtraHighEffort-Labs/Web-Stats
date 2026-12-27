@@ -2,13 +2,33 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Web-Stats local API",
-    "version": "0.1.1",
+    "version": "0.2.0",
     "description": "Requests with session cookies require an exact matching Origin on POST. Read and ingest tokens have separate permissions. See API.md for scope, limits and measurement rules."
   },
   "servers": [
     { "url": "/" }
   ],
   "paths": {
+    "/api/v1/downloads": {
+      "get": {
+        "summary": "Daily website and distribution aggregates, with previous period and delivery coverage",
+        "security": [{"session":[]},{"token":[]}],
+        "parameters": [
+          {"name":"site","in":"query","schema":{"type":"string"}},
+          {"name":"from","in":"query","schema":{"type":"string","format":"date"}},
+          {"name":"to","in":"query","schema":{"type":"string","format":"date"}}
+        ],
+        "responses": {
+          "200":{"description":"Scoped distribution report or an unavailable indicator"},
+          "400":{"description":"Invalid period"},
+          "401":{"description":"Sign in first"},
+          "403":{"description":"Read access required"},
+          "404":{"description":"Unknown website"},
+          "413":{"description":"Reduce the period"},
+          "429":{"description":"Rate limit"}
+        }
+      }
+    },
     "/api/v1/observer": {
       "post": {
         "summary": "Append a signed-in external observer batch",

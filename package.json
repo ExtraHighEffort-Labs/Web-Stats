@@ -1,6 +1,6 @@
 {
   "name": "web-stats",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "Self-hosted web analytics and production monitoring for EffortKit",
   "author": "ExtraHighEffort Labs",
@@ -13,6 +13,8 @@
     "start": "node src/cli.mjs serve",
     "setup": "node src/cli.mjs setup",
     "demo": "node src/cli.mjs demo",
+    "deliver": "node src/cli.mjs deliver",
+    "preview:downloads": "node scripts/preview.mjs",
     "test": "node --test --test-concurrency=1 test/*.test.mjs",
     "test:browser": "node test/browser.mjs",
     "benchmark": "node scripts/benchmark.mjs",

@@ -1,5 +1,6 @@
 import {shift,mac,DAY} from './core.mjs'
 import {transaction} from './store.mjs'
+import {downloadDemo} from './download-demo.mjs'
 
 // Generate local fixtures through the same schema and report queries as a normal install.
 export function seed(s,now=Date.now()){
@@ -68,4 +69,5 @@ export function seed(s,now=Date.now()){
       for(let k=0;k<8;k++)fact({at:now-(k+1)*19000,kind:'view',visitor:mac(s.secret,host+':live:'+k),path:pick(docs),class:'likely',name:'pageview',src:'Google',country:'DE',device:'Desktop',browser:'Chrome'})
     }
   })
+  downloadDemo(s,1,now)
 }

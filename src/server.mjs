@@ -8,11 +8,14 @@ import {eventFact} from './collect.mjs'
 import {listSites,live,report,csv} from './reports.mjs'
 import {sealDay,setRules,scheduleMaintenance,connection,setProbe} from './monitor.mjs'
 import {importCost} from './costs.mjs'
+import {downloadsReport} from './downloads.mjs'
 import {readCatalog,nginxStatus,connectNginx} from './nginx.mjs'
 
 const assets={
  '/':['index.html','text/html; charset=utf-8'],
  '/ui.js':['ui.js','text/javascript; charset=utf-8'],
+ '/downloads.js':['downloads.js','text/javascript; charset=utf-8'],
+ '/downloads.css':['downloads.css','text/css; charset=utf-8'],
  '/style.css':['style.css','text/css; charset=utf-8'],
  '/tracker.js':['tracker.js','text/javascript; charset=utf-8']
 }
@@ -255,6 +258,12 @@ export function httpService(s,{origin,frameOrigin,now=Date.now,proxy=false,geo=f
           FROM deliveries d JOIN incidents i ON i.id=d.incident
           WHERE d.sequence>? AND (? IS NULL OR i.site=?) ORDER BY d.sequence LIMIT 100`).all(after,site,site)
         return ok({transitions,next:transitions.at(-1)?.sequence??after,synthetic:s.demo})
+      }
+      if(path==='/api/v1/downloads'){
+        allow('report',auth.digest||req.headers.authorization,120,60000)
+        const result=readReport?await readReport(auth.site,query,current,'downloads'):downloadsReport(s,auth.site,query,current)
+        authenticate(s,req,now())
+        return ok(result)
       }
       if(path==='/api/v1/live')return ok(live(s,auth.site,query.site,current,query.audience))
       if(path==='/api/v1/report'||path==='/api/v1/export'){

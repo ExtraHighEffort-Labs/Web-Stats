@@ -7,6 +7,7 @@ const esc = x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt
 const fmt = n=>n==null?'—':n.toLocaleString('en-US',{maximumFractionDigits:1})
 const percent = (n,d)=>d&&n!=null?fmt(100*n/d)+'%':'—'
 const paths={
+ downloads:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
  copy:'M9 9h12v12H9zM15 6V3H3v12h3',
  overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
  live:'M2 12h5l3-9 4 18 3-9h5', traffic:'M3 18l6-7 4 3 8-10M14 4h7v7',
@@ -42,7 +43,8 @@ const icon = (id,w=16)=>`<svg aria-hidden="true" width="${w}" height="${w}" view
 const btn=(act,body,cl='btn',extra='')=>`<button type="button" class="${cl}" data-act="${esc(act)}" ${extra}>${body}</button>`
 const ib=(act,id,label,cl='iconbtn')=>btn(act,icon(id),cl,`title="${esc(label)}" aria-label="${esc(label)}"`)
 const press=v=>`aria-pressed="${v}"`
-const screens={overview:'Overview',live:'Live traffic',pages:'Pages',sources:'Sources',audience:'Audience',bots:'Bot traffic',goals:'Events & goals',funnel:'Funnels',monitor:'Monitor production',health:'Performance & errors',alerts:'Alerts',costs:'Costs',settings:'Settings'}
+const screens={overview:'Overview',live:'Live traffic',pages:'Pages',sources:'Sources',audience:'Audience',bots:'Bot traffic',goals:'Events & goals',funnel:'Funnels',downloads:'Downloads',monitor:'Monitor production',health:'Performance & errors',alerts:'Alerts',costs:'Costs',settings:'Settings'}
+let distribution
 const mark=(id)=>id?`<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><rect width="18" height="18" rx="5" fill="${['','#6c52e4','#126d67','#ae423b'][id]||'#646b77'}"/><path fill="white" d="${id===1?'M4 4h10l-2 3H4zM4 8h7l-2 3H4zM4 12h3v3H4z':id===2?'m3 11 7-8h4l-7 8zm4 4 7-8v5l-3 3z':'M3 13V5h3l3 4 3-4h3v8h-3V9l-3 4-3-4v4Z'}"/></svg>`:icon('layer',18)
 const dims={path:'Entry page',src:'Source',campaign:'Campaign',country:'Country',device:'Device',browser:'Browser'}
 let keys,diagnostics,account,sites=[],siteList=[],D,L,owner=false,today
@@ -69,7 +71,7 @@ function peakBotDay(){
  return raw.map((row,i)=>({...row,d:S.from+i})).sort((a,b)=>(b.bots??-1)-(a.bots??-1))[0]
 }
 function compute(){
- incidents=D?.monitoring.alerts||[]
+ incidents=(S.screen==='downloads'?distribution?.openIncidents:D?.monitoring.alerts)||[]
  S.ack=new Set(incidents.filter(r=>r.ack).map(r=>r.id))
  if(!D)return
  keys=['visitors','views','goals','rate']
@@ -128,7 +130,7 @@ const scopeParams=()=>({site:S.site||'all',...(sourceChoice()?{audience:S.audien
 const liveEndpoint=()=>pageAPI+'live?'+new URLSearchParams(scopeParams())
 const endpoint=()=>new URLSearchParams({...scopeParams(),from:iso(S.from),to:iso(S.to),window:S.window,deployment:S.deployment,definition:S.definition||'',...(isReport()?S.filters:{})})
 function login(setup,demo){
- sessionEpoch++;pending++;active=false;D=L=diagnostics=null;siteList=[];sites=[];account=null;owner=false
+ sessionEpoch++;pending++;active=false;D=L=distribution=diagnostics=null;siteList=[];sites=[];account=null;owner=false
  dismissPicker()
  if(modal.open)modal.close()
  modal.innerHTML='';reportPicker.innerHTML='';siteMenu.innerHTML='';navMenu.innerHTML='';exportMenu.innerHTML=''
@@ -187,6 +189,11 @@ async function refresh(action='',navigate=false,source=action){
    if(revision!==pending)return
    setSites(info);diagnostics=health
   }else if(!siteList.length){D=null;L=null}
+  else if(S.screen==='downloads'){
+   const data=await api(pageAPI+'downloads?'+endpoint())
+   if(revision!==pending)return
+   distribution=data;D=null;L=null
+  }
   else if(S.screen==='live'){
    const live=await api(liveEndpoint())
    if(revision!==pending)return
@@ -265,7 +272,7 @@ function rail(mobile=false){
  return `<div id="bar" class="row">
  ${ib('menu','menu','Navigation','mobile')}
  <div class="ident row">${brand()}<i class="divider"></i>${btn('sites',mark(S.site)+`<span class="cut">${esc(sites[S.site])}</span>`+icon('switch',14),'switcher',pickerAttrs('site-menu'))}</div>
- <nav aria-label="Reports">${tab('Overview','nav:overview',S.screen==='overview',true)}${groups.map(([name,items],i)=>tab(name,'nav:'+i,items.includes(S.screen),true)).join('')}${tab('Costs','go:costs',S.screen==='costs')}</nav>
+ <nav aria-label="Reports">${tab('Overview','nav:overview',S.screen==='overview',true)}${groups.map(([name,items],i)=>tab(name,'nav:'+i,items.includes(S.screen),true)).join('')}${tab('Downloads','go:downloads',S.screen==='downloads')}${tab('Costs','go:costs',S.screen==='costs')}</nav>
  <div class="row utilities end">
  ${account.synthetic?btn('demo','Demo','demo','aria-label="Synthetic data"'):''}
  ${ib('search','search','Find or jump (Ctrl K)','utilitySearch')}
@@ -281,7 +288,7 @@ function header(){
  ${btn('dates',icon('calendar')+(S.to===today&&length()===1?'Today':range(S.from,S.to))+icon('down',14),'btn',pickerAttrs('report-picker'))}
  ${isReport()?btn('filter',icon('filter')+'Filter'+(active?' ('+active+')':''),'btn',pickerAttrs('report-picker')):''}
  ${isReport()&&!['funnel','health'].includes(S.screen)?btn('compare',icon('compare')+'<span class="compact">Compare</span>','btn',`aria-label="Compare previous period" title="Compare previous period" ${press(S.compare)}`):''}
- ${btn('export',icon('export')+'<span>Export</span>','primary','aria-label="Export report" '+pickerAttrs('export-menu'))}`
+ ${S.screen==='downloads'?btn('reloadDownloads','Refresh','btn'):btn('export',icon('export')+'<span>Export</span>','primary','aria-label="Export report" '+pickerAttrs('export-menu'))}`
  : S.screen==='live'&&!isEmpty()?btn('pause',icon(S.paused?'play':'pause')+(S.paused?'Resume':'Pause')):S.screen==='settings'&&owner&&!account.synthetic?btn('add',icon('plus')+'Add website','primary'):S.screen==='alerts'&&selected()&&owner?btn('newrule',icon('settings')+'Edit rules','primary'):''
  return `<header class="between title wrap"><div class="row"><h1>${screens[S.screen]}</h1>
  ${S.screen==='overview'&&!isEmpty()?routeBtn('live',liveStatus(),'live'):''}</div>${selector}${action?`<div class="actions">${action}</div>`:''}</header>`
@@ -710,7 +717,7 @@ function body(){
  if(!siteList.length&&S.screen!=='settings')return blank('Connect your first website',account.nginx?'Choose a site from Nginx or add a domain to install the browser script.':'Enter your domain, copy one script and visit your site. Web-Stats will show when the first pageview arrives.',owner?discoverButton()+btn('add',icon('plus')+'Add website',account.nginx?'btn':'primary'):'')
  const content={
   overview,live,bots:()=>trafficMix()+pairsTable('Classification evidence',D.bots)+pairsTable('HTTP errors by route',D.routes),
-  goals:goalView,funnel:goalView,monitor,health,alerts,costs,settings,
+  downloads:()=>'<div class="dl" id="downloads"></div>',goals:goalView,funnel:goalView,monitor,health,alerts,costs,settings,
   pages:()=>box('Route categories','<small>Origin counts ignore visit filters</small>',table('Safe route categories',['Category','Views','Requests','5xx'],D.sections.map(x=>[esc(x.name),fmt(totals.views==null?null:x.views),fmt(totals.requests==null?null:x.requests),fmt(totals.requests==null?null:x.errors)])))+ranks('path','Entry pages'),sources:()=>ranks('src','Acquisition sources',100)+
    (D.groups.campaign.some(r=>r.label!=='Untagged')||selected()?.campaigns?.length?ranks('campaign','Campaigns',100):''),
   audience:()=>`<div class="duo">${ranks('country','Countries')}<div class="stack">${ranks('device','Devices')}${ranks('browser','Browsers')}</div></div>`
@@ -939,6 +946,7 @@ function render(action='',focusTitle=false,source=action){
  report.innerHTML=header()+`<div class="stack">${filters()}<div class="stack" id="body">${body()}</div></div>
  ${footer()}`
  document.title=`${screens[S.screen]} · Web-Stats`
+ if($('#downloads'))showDownloads($('#downloads'),distribution)
  drawChart()
  prepareTables(report)
  indicator($('#bar nav'),nav)
@@ -1685,7 +1693,8 @@ if(k==='retry'){await start();return}
    return
   }
   case 'go':S.screen=v;navigate=true;break
-  case 'site':S.site=Number(v);S.metric=0;S.definition='';if(S.screen!=='monitor')S.screen='overview';S.filters={};S.deployment='';navigate=true;break
+  case 'reloadDownloads':break
+  case 'site':S.site=Number(v);S.metric=0;S.definition='';if(!['monitor','downloads'].includes(S.screen))S.screen='overview';S.filters={};S.deployment='';navigate=true;break
   case 'diagnostics':break
   case 'audienceSource':S.audience=v;S.filters={};S.definition='';S.metric=0;break
   case 'refreshChecks':break

@@ -6,6 +6,7 @@ import {join,resolve} from 'node:path'
 import {setTimeout as wait} from 'node:timers/promises'
 import {mkdirSync,mkdtempSync,writeFileSync,chmodSync,rmSync,existsSync} from 'node:fs'
 import assert from 'node:assert/strict'
+import {VERSION} from '../src/store.mjs'
 
 const image=process.argv[2]
 assert(process.platform==='linux'&&/^[-a-z0-9_.]+:[a-z0-9.-]+$/.test(image),'Use a local Linux test image with an explicit tag.')
@@ -83,7 +84,8 @@ try{
  `])
  assert.throws(()=>run(project,['node','src/cli.mjs','setup']),/upgrade/)
  const upgraded=run(project,['node','src/cli.mjs','upgrade'])
- assert(upgraded.includes('version: 3')&&upgraded.includes('version: 5'))
+ const versions=[...upgraded.matchAll(/\bversion:\s*(\d+)/g)].map(m=>Number(m[1]))
+ assert.deepEqual(versions,[3,VERSION],'Expected upgrade from the fixture schema to the packaged schema')
  const welcome=compose(project,['run','--rm','--pull','never','-T','setup'])
  assert(welcome.includes('https://stats.example'))
  const code=welcome.match(/: ([\w-]{43})/)[1]
