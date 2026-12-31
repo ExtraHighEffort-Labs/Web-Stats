@@ -2,7 +2,7 @@
 
 **ExtraHighEffort Labs · EffortKit 05 · 0.2.0**
 
-[Download v0.2.0](https://github.com/ExtraHighEffort-Labs/Web-Stats/releases/tag/v0.2.0) · [Try the demo](#try-it-locally) · [Verify the files](#verify-a-release) · [Report a vulnerability privately](https://github.com/ExtraHighEffort-Labs/Web-Stats/security/advisories/new)
+[Download v0.2.0](https://github.com/ExtraHighEffort-Labs/Web-Stats/releases/tag/v0.2.0) · [Try the launch-day demo](https://extrahigheffort-labs.github.io/web-stats/#demo) · [Run locally](#try-it-locally) · [Verify the files](#verify-a-release) · [Report a vulnerability privately](https://github.com/ExtraHighEffort-Labs/Web-Stats/security/advisories/new)
 
 ## Website and software distribution
 
@@ -45,7 +45,7 @@ No API keys are required. [How measurement works](docs/MEASUREMENTS.md) explains
 
 ## Verify a release
 
-Check the public key's SHA-256 fingerprint against the [Labs signing key announcement](https://extrahigheffort-labs.github.io/keys/web-stats-0.1.1.txt). The fingerprint covers the DER-encoded SubjectPublicKeyInfo. The public key and the checksum file alone cannot prove who supplied them. Use the following commands from the directory containing the downloaded release files, then extract the ZIP. Stop if any check fails.
+Check the public key's SHA-256 fingerprint against the [0.2.0 signing key](https://extrahigheffort-labs.github.io/keys/web-stats-0.2.0.txt). The [original 0.1.1 announcement](https://extrahigheffort-labs.github.io/keys/web-stats-0.1.1.txt) lists the same fingerprint. The fingerprint covers the DER-encoded SubjectPublicKeyInfo. The public key and the checksum file alone cannot prove who supplied them. Use the following commands from the directory containing the downloaded release files, then extract the ZIP. Stop if any check fails.
 
 ```sh
 openssl pkey -pubin -in RELEASE-KEY.pem -outform DER | openssl dgst -sha256
